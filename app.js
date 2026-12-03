@@ -1593,7 +1593,7 @@
         setTimeout(() => showToast("Dein kostenloser Test endet " + (ft.tage <= 1 ? "morgen" : "in " + ft.tage + " Tagen") + ". Einen Tarif wählst du im Profil."), 900);
       }
       // Sonst: fällige Mieten prüfen, danach ggf. ein Verbesserungs-Tipp
-      setTimeout(() => { if (!pruefeMieteingaenge()) zeigeTippWennFaellig(); }, 600);
+      setTimeout(async () => { const weiter = () => { if (!pruefeMieteingaenge()) zeigeTippWennFaellig(); }; if (await pruefeZeitFreigaben(weiter)) return; weiter(); }, 600);
     } catch (_) {}
   }
 
@@ -8246,11 +8246,11 @@
       if (e.error) throw e.error;
       const links = (l.data || []).slice().sort((a, b) => String(a.erstellt_am || "").localeCompare(String(b.erstellt_am || "")));
       const eintraege = (e.data || []).slice().sort((a, b) => String(b.tag).localeCompare(String(a.tag)) || String(b.beginn || "").localeCompare(String(a.beginn || "")));
-      return { links, eintraege };
+      return { links, eintraege: eintraege.filter(e => !zeitWartet(e)), wartend: eintraege.filter(zeitWartet) };
     } catch (err) {
       const fehlt = tabelleFehlt(err);   // die Tabellen gibt es erst nach 5-zeiterfassung.txt – kein Fehler
       if (!fehlt) console.error("Zeiterfassung:", (err && err.message) || err);
-      return { links: [], eintraege: [], fehlt: fehlt, fehler: !fehlt };
+      return { links: [], eintraege: [], wartend: [], fehlt: fehlt, fehler: !fehlt };
     }
   }
   // Adresse der Seite für den Hausmeister: zeit.html liegt neben index.html
@@ -8329,7 +8329,7 @@
         v.innerHTML = `<div class="eq-leer" style="padding:8px 0 4px">${d.fehlt ? ZEIT_FEHLT : "Die Zeiten konnten nicht geladen werden. Bitte lade die Seite neu."}</div>`;
         return;
       }
-      if (!d.links.length && !d.eintraege.length) {
+      if (!d.links.length && !d.eintraege.length && !d.wartend.length) {
         v.innerHTML = `<div class="eq-leer" style="padding:8px 0 4px"><div>Erstell einen Link für deinen Hausmeister. Er trägt seine Zeiten am Handy ein – ohne Anmeldung – und sie landen hier bei diesem Objekt.</div>
           <div><button type="button" class="eq-btn" id="zeitErster">Link erstellen</button></div></div>`;
         v.querySelector("#zeitErster").onclick = () => openZeitLink(s, null);
@@ -8343,6 +8343,10 @@
           <button type="button" class="eq-zl-n" data-zl="${i}"><span>${esc(l.name)}</span>
             <small>${Number(l.stundensatz) > 0 ? eur2(l.stundensatz) + " je Stunde" : "ohne Stundensatz"}${kontoVon(l) && kontoVon(l).offenStd > 0 ? " · " + stdText(kontoVon(l).offenStd) + " noch nicht bezahlt" : kontoVon(l) ? " · alles bezahlt" : ""}${l.aktiv ? "" : " · gesperrt"}</small></button>
           ${l.aktiv ? `<button type="button" class="add-btn" data-zl-teilen="${i}">Teilen</button>` : `<span class="eq-marke eq-aus">gesperrt</span>`}</div>`).join("")}</div>` : ""}
+        ${d.wartend.length ? `<div class="eq-zustand achtung"><div class="eq-zustand-tx">
+          <div class="eq-zustand-t">${d.wartend.length === 1 ? "1 Zeit wartet" : d.wartend.length + " Zeiten warten"} auf deine Freigabe</div>
+          <div class="eq-zustand-d">Übermittelt über den Link. Sie zählen erst nach der Freigabe.</div></div>
+          <button type="button" class="eq-btn" id="zeitFreigabe">Jetzt prüfen</button></div>` : ""}
         ${a.offen ? `<div class="eq-zustand achtung"><div class="eq-zustand-tx">
           <div class="eq-zustand-t">${a.offen === 1 ? "Ein Einsatz ist" : a.offen + " Einsätze sind"} noch nicht eingeordnet</div>
           <div class="eq-zustand-d">Entscheide, ob ${a.offen === 1 ? "er" : "sie"} auf die Mieter umgelegt ${a.offen === 1 ? "wird" : "werden"}.</div></div>
@@ -8361,6 +8365,7 @@
           ${offenStd > 0 ? `<button type="button" class="add-btn" id="zeitBezahlt">Rechnung bezahlt melden</button>` : ""}
         </div>`;
       const zb = v.querySelector("#zeitBezahlt"); if (zb) zb.onclick = () => openZeitBezahlt(s, d, null);
+      const zf = v.querySelector("#zeitFreigabe"); if (zf) zf.onclick = () => openZeitFreigabe(d.wartend, { objektId: s._id });
       v.querySelectorAll("[data-zl]").forEach(b => b.onclick = () => openZeitLink(s, d.links[Number(b.dataset.zl)]));
       v.querySelectorAll("[data-zl-teilen]").forEach(b => b.onclick = () => zeitLinkTeilen(d.links[Number(b.dataset.zlTeilen)], s));
       const auf = (id) => openZeitEintrag(s, d.eintraege.find(x => String(x.id) === String(id)), { links: d.links });
@@ -8553,7 +8558,10 @@
       const a = zeitAuswertung(d.eintraege, jahr);
       const konten = zeitKonten(d);
       const monate = a.monate.map((m, i) => ({ ...m, i })).filter(m => m.liste.length).reverse();
-      body.innerHTML = `
+      body.innerHTML = `${d.wartend.length ? `<div class="eq-zustand achtung"><div class="eq-zustand-tx">
+          <div class="eq-zustand-t">${d.wartend.length === 1 ? "1 Zeit wartet" : d.wartend.length + " Zeiten warten"} auf deine Freigabe</div>
+          <div class="eq-zustand-d">Sie fehlen noch in dieser Auswertung.</div></div>
+          <button type="button" class="eq-btn" id="zeFreigabe">Jetzt prüfen</button></div>` : ""}
         <div class="nk-jahr">
           <button type="button" class="cal-btn" id="zePrev" aria-label="Jahr zurück">‹</button>
           <span>Jahr <b>${jahr}</b></span>
@@ -8585,6 +8593,7 @@
           <div class="eq-zeit-fuss"><button type="button" class="eq-btn" id="zeNk">In die Nebenkosten ${jahr} übernehmen</button></div>
           <div class="ef-msg" id="zeNkMsg" role="status"></div>` : ""}`;
       body.querySelector("#zePrev").onclick = () => { jahr--; zeichne(); };
+      const zfb = body.querySelector("#zeFreigabe"); if (zfb) zfb.onclick = () => openZeitFreigabe(d.wartend, { objektId: s._id });
       body.querySelector("#zeNext").onclick = () => { jahr++; zeichne(); };
       const zurueck = () => openZeiten(s, jahr);
       const auf = (id) => openZeitEintrag(s, d.eintraege.find(x => String(x.id) === String(id)), { links: d.links, zurueck });
@@ -11749,7 +11758,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=93";
+      sc.src = "./pdf-lib.min.js?v=94";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -12287,7 +12296,8 @@
         setze({
           titel: "Zeiterfassung", unter: mehrzahl(d.links.length, "Person", "Personen") + " mit Link · " + jahr,
           werte: [["Stunden " + jahr, h(std), eur(kosten)], ["Noch nicht bezahlt", h(offenStd), eur(offenK)], ["Einsätze " + jahr, String(imJahr.length), ""]],
-          grafik: kmpSaeulen(jeMonat, ["Jan", "Dez"], "Stunden je Monat " + jahr + ", zusammen " + h(std), mon)
+          grafik: kmpSaeulen(jeMonat, ["Jan", "Dez"], "Stunden je Monat " + jahr + ", zusammen " + h(std), mon),
+          zustand: d.wartend && d.wartend.length ? { t: (d.wartend.length === 1 ? "1 Zeit wartet" : d.wartend.length + " Zeiten warten") + " auf deine Freigabe", k: "achtung" } : null
         });
       });
     };
@@ -12304,6 +12314,108 @@
         ["Eigenverbrauch", r.eigen == null ? "—" : Math.round(r.eigen * 100) + " %", "des Solarstroms bleibt im Haus"]],
       grafik: kmpTeile([{ l: "Solar", v: r.q, k: "solar" }, { l: "Netz", v: 1 - r.q, k: "netz" }], "Strom im Haus: " + solar + " % Solar, " + (100 - solar) + " % aus dem Netz")
     };
+  }
+
+  /* ================= FREIGABE DER ZEITEN (v=94) ================= */
+  // Zeiten aus dem Mitarbeiter-Link kommen ohne Freigabe an (freigegeben_am leer, 18-zeit-freigabe.txt).
+  // Erst nach der Freigabe zählen sie in Auswertung, Zeitkonto und Nebenkosten, und der Mitarbeiter sieht sie als bestätigt.
+  // Beim Login erscheint ein Fenster, wenn etwas wartet. Ohne die SQL-Datei ist alles wie bisher (sofort freigegeben).
+  const zeitWartet = (e) => !!e && e.freigegeben_am === null;
+  const darfFreigeben = () => !!currentUser && currentUser.rolle !== "betrachter" && !istGesperrt();
+
+  async function ladeWartendeZeiten() {
+    try {
+      const { data, error } = await window.sb.from("zeit_eintraege").select("*").is("freigegeben_am", null);
+      if (error) return [];
+      return (data || []).filter(zeitWartet)
+        .sort((a, b) => String(a.tag).localeCompare(String(b.tag)) || String(a.beginn || "").localeCompare(String(b.beginn || "")));
+    } catch (_) { return []; }
+  }
+  // Beim Login: wartet etwas, kommt zuerst die Freigabe; danach geht es wie gewohnt weiter (Mietkontrolle, Tipp)
+  async function pruefeZeitFreigaben(danach) {
+    if (!darfFreigeben()) return false;
+    if (sessionStorage.getItem("estriq_zeit_spaeter") === "1") return false;
+    const liste = await ladeWartendeZeiten();
+    if (!liste.length) return false;
+    openZeitFreigabe(liste, { danach, login: true });
+    return true;
+  }
+
+  // Fenster „Zeiten freigeben“: je Einsatz eine Karte mit Freigeben und Bearbeiten
+  function openZeitFreigabe(liste, opt) {
+    opt = opt || {};
+    const freigegeben = new Set();
+    const personen = [...new Set(liste.map(e => e.person || "Mitarbeiter"))];
+    const wer = personen.length === 1 ? personen[0] : mehrzahl(personen.length, "Person", "Personen");
+    const gruppen = {};
+    liste.forEach(e => { (gruppen[e.objekt_id] = gruppen[e.objekt_id] || []).push(e); });
+    const zeile = (e) => {
+      const art = zeitArt(e.taetigkeit), k = zeitKosten(e);
+      const zeit = e.beginn && e.ende ? uhr(e.beginn) + "–" + uhr(e.ende) + (Number(e.pause_min) > 0 ? " · " + e.pause_min + " Min Pause" : "") : "";
+      return `<div class="eq-zf" data-zf="${esc(e.id)}">
+        <div class="eq-zf-tx"><b>${esc(art[1])}</b>
+          <small>${esc([tagKurz(e.tag), e.person, zeit].filter(Boolean).join(" · "))}</small>
+          ${e.beschreibung ? `<span class="eq-zf-b">${esc(e.beschreibung)}</span>` : ""}
+          ${e.geaendert_am ? `<span class="eq-zf-b">Vom Mitarbeiter geändert am ${esc(datumKurz(e.geaendert_am))}</span>` : ""}</div>
+        <div class="eq-zf-w"><b>${stdText(zeitStd(e))}</b>${k > 0 ? `<small>${eur2(k)}</small>` : ""}</div>
+        <div class="eq-zf-a">
+          <button type="button" class="eq-btn" data-zf-ok="${esc(e.id)}">Freigeben</button>
+          <button type="button" class="add-btn" data-zf-auf="${esc(e.id)}">Bearbeiten</button>
+        </div></div>`;
+    };
+    const body = `
+      <div class="eq-zustand" id="zfKopf"><div class="eq-zustand-tx">
+        <div class="eq-zustand-t" id="zfTitel"></div>
+        <div class="eq-zustand-d">Prüf jede Zeit und gib sie frei. Erst dann zählt sie in der Auswertung und ${personen.length === 1 ? esc(personen[0]) + " sieht" : "die Mitarbeiter sehen"} sie als bestätigt. Stimmt etwas nicht, änderst oder löschst du sie über „Bearbeiten“.</div></div></div>
+      ${Object.keys(gruppen).map(oid => {
+        const s = objektMitId(oid);
+        return `${Object.keys(gruppen).length > 1 || !opt.objektId ? efTitel(s ? s.name : "Objekt") : ""}<div class="eq-zf-liste">${gruppen[oid].map(zeile).join("")}</div>`;
+      }).join("")}
+      <div class="ef-actions eq-fest"><div class="ef-knoepfe">
+        <button type="button" class="eq-btn" id="zfFertig" hidden>Fertig</button>
+        <button type="button" class="eq-btn zweit" id="zfSpaeter">${opt.login ? "Später" : "Schließen"}</button>
+      </div></div>`;
+    const sheet = openSheet("Zeiten freigeben", wer + " · " + mehrzahl(liste.length, "neue Zeit", "neue Zeiten"), body);
+    const titel = () => {
+      const rest = liste.length - freigegeben.size;
+      sheet.querySelector("#zfTitel").textContent = rest
+        ? (rest === 1 ? "1 Zeit wartet" : rest + " Zeiten warten") + " auf deine Freigabe"
+        : "Alles freigegeben";
+      sheet.querySelector("#zfKopf").classList.toggle("gut", !rest);
+      sheet.querySelector("#zfFertig").hidden = !!rest;
+      sheet.querySelector("#zfSpaeter").hidden = !rest;
+    };
+    titel();
+    const ende = () => {
+      closeSheet();
+      if (freigegeben.size) { try { refreshView(); } catch (_) {} }
+      if (opt.danach) setTimeout(opt.danach, 350);
+    };
+    sheet.querySelector("#zfFertig").onclick = ende;
+    sheet.querySelector("#zfSpaeter").onclick = () => { if (opt.login) sessionStorage.setItem("estriq_zeit_spaeter", "1"); ende(); };
+    sheet.querySelectorAll("[data-zf-ok]").forEach(b => b.onclick = async () => {
+      if (!darfFreigeben()) { if (istGesperrt()) openUpgradeSheet("gesperrt"); return; }
+      const id = b.dataset.zfOk;
+      b.disabled = true; b.textContent = "Wird gespeichert…";
+      const { error } = await window.sb.from("zeit_eintraege").update({ freigegeben_am: new Date().toISOString() }).eq("id", id);
+      if (error) { b.disabled = false; b.textContent = "Freigeben"; showToast(window.fehlerText(error)); return; }
+      freigegeben.add(id);
+      const z = sheet.querySelector(`[data-zf="${CSS.escape(id)}"]`);
+      if (z) { z.classList.add("ok"); z.querySelector(".eq-zf-a").innerHTML = `<span class="eq-marke gut">freigegeben</span>`; }
+      titel();
+      const naechster = sheet.querySelector("[data-zf-ok]:not([disabled])");
+      if (naechster) { try { naechster.focus({ preventScroll: true }); } catch (_) {} } else { try { sheet.querySelector("#zfFertig").focus(); } catch (_) {} }
+    });
+    sheet.querySelectorAll("[data-zf-auf]").forEach(b => b.onclick = async () => {
+      const e = liste.find(x => String(x.id) === b.dataset.zfAuf); if (!e) return;
+      const s = objektMitId(e.objekt_id); if (!s) return;
+      const d = await ladeZeiten(s._id);
+      // Nach dem Bearbeiten zurück in die Freigabe – mit den Zeiten, die noch warten
+      openZeitEintrag(s, e, { links: d.links, zurueck: async () => {
+        const rest = await ladeWartendeZeiten();
+        if (rest.length) openZeitFreigabe(rest, opt); else { try { refreshView(); } catch (_) {} if (opt.danach) setTimeout(opt.danach, 350); }
+      } });
+    });
   }
 
   /* ================= PROJEKTE ================= */

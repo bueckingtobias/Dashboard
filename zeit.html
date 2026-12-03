@@ -20,7 +20,7 @@
   --bg:#16181D;--flaeche:#1F2228;--mulde:#16181D;--flaeche-2:#282C34;
   --text:#ECEFF3;--soft:#B4BCC8;--softer:#98A1AE;
   --mint:#4CAF7D;--mint-2:#7DD3A6;--auf-mint:#0B1F15;
-  --ok:#5CC48E;--danger:#F4857B;
+  --ok:#5CC48E;--danger:#F4857B;--offen:#E3B65A;
   --linie:rgba(236,239,243,.11);--linie-2:rgba(236,239,243,.2);--linie-feld:#72767D;
   --f-titel:"Bricolage Grotesque",system-ui,-apple-system,sans-serif;
   --f-zahl:"Space Grotesk",system-ui,sans-serif;
@@ -31,7 +31,7 @@
     --bg:#F6F7F9;--flaeche:#FFFFFF;--mulde:#F6F7F9;--flaeche-2:#EEF1F5;
     --text:#12161C;--soft:#4A5462;--softer:#5E6774;
     --mint:#1F6B4A;--mint-2:#17553A;--auf-mint:#FFFFFF;
-    --ok:#1E7A4F;--danger:#B42318;
+    --ok:#1E7A4F;--danger:#B42318;--offen:#8A5A00;
     --linie:rgba(18,22,28,.11);--linie-2:rgba(18,22,28,.2);--linie-feld:#878A8F;
   }
 }
@@ -110,6 +110,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
 .eintrag .links{flex:1 1 0;min-width:0}
 .eintrag .s{font-size:13px;margin-top:4px;color:var(--softer)}
 .eintrag .s.bezahlt{color:var(--ok);font-weight:600}
+.eintrag .s.wartet{color:var(--offen);font-weight:600}
+.eintrag .s.bestaetigt{color:var(--ok)}
 .eintrag .knoepfe{flex:1 1 100%;display:flex;gap:8px;margin-top:2px}
 .klein{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--linie-2);background:transparent;color:var(--text);font-family:var(--f-text);font-size:14px;font-weight:600;cursor:pointer}
 .klein.warn{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
@@ -134,6 +136,114 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
 .zustand h1{font-family:var(--f-titel);font-size:24px;font-weight:650;line-height:1.2;margin:0 0 10px}
 .zustand p{margin:0 auto;max-width:34ch;color:var(--soft)}
 .fuss{margin-top:28px;text-align:center;font-size:13px;color:var(--softer)}
+/* ===== v=86: Bereiche, Zeitkonto mit Ring, Monate, Abrechnungen ===== */
+.seite{max-width:640px}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.tafel,.spalte-l{display:none}
+#seite[data-tab=form] .spalte-l,#seite[data-tab=zeiten] #tafelZeiten,#seite[data-tab=abr] #tafelAbr{display:block}
+.tafel>.liste-titel:first-child{margin-top:4px}
+
+/* Reiter: am Handy und iPad hochkant unten, breit oben über der rechten Spalte */
+.reiter{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;gap:4px;
+  padding:6px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));background:var(--flaeche);border-top:1px solid var(--linie-2)}
+.reiter button{flex:1 1 0;max-width:180px;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px 6px;border:1px solid transparent;border-radius:14px;
+  background:transparent;color:var(--soft);font-family:var(--f-text);font-size:13px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.reiter svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.reiter button[aria-pressed=true]{background:var(--flaeche-2);border-color:var(--linie-2);color:var(--text);font-weight:700}
+.reiter button[aria-pressed=true] svg{stroke-width:2.3}
+
+/* Kurzinfo über dem Formular (nur schmal) */
+.kurz{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;margin-bottom:14px;padding:10px 16px;border-radius:16px;
+  border:1px solid var(--linie);background:var(--flaeche);color:var(--text);font-family:var(--f-text);font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+.kurz-pf{font-size:22px;color:var(--soft);line-height:1}
+
+/* Zeitkonto: Ring links, Zahlen rechts */
+.konto-g{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.ring{position:relative;width:128px;height:128px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:11}
+.ring .r0{stroke:var(--flaeche-2)}.ring .rb{stroke:var(--mint)}.ring .ro{stroke:var(--offen)}
+.ring-m{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.ring-m b{font-family:var(--f-zahl);font-size:26px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.ring-m span{font-size:13px;color:var(--soft)}
+.konto-w{grid-template-columns:1fr;gap:14px}
+.konto-w span{display:flex;align-items:center;gap:7px}
+.konto-w b{font-size:24px}
+.tupf{display:inline-block;flex:0 0 auto;width:11px;height:11px;border-radius:3px}
+.tupf.b{background:var(--mint)}
+.tupf.o{background:repeating-linear-gradient(135deg,var(--offen) 0 3px,transparent 3px 5px);box-shadow:inset 0 0 0 1.5px var(--offen)}
+@media(max-width:380px){.konto-g{grid-template-columns:1fr;justify-items:center}.konto-w{width:100%;grid-template-columns:1fr 1fr}}
+
+/* Stunden je Monat */
+.balken{display:flex;align-items:stretch;gap:4px;height:150px;padding:4px 0 0;outline:none;border-radius:10px;touch-action:pan-y;cursor:pointer}
+.balken:focus-visible{box-shadow:0 0 0 2px var(--mint-2)}
+.bs{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px;border-radius:8px;padding:0 1px}
+.bs-s{flex:1 1 auto;width:100%;max-width:34px;display:flex;flex-direction:column;justify-content:flex-end;border-radius:6px 6px 3px 3px;background:color-mix(in srgb,var(--flaeche-2) 60%,transparent);overflow:hidden}
+.bs-s i{display:block;width:100%;flex:0 0 auto}
+.bs-s .bb{background:var(--mint)}
+.bs-s .bo{background:repeating-linear-gradient(135deg,var(--offen) 0 4px,color-mix(in srgb,var(--offen) 45%,transparent) 4px 7px)}
+.bs>span{font-size:13px;color:var(--softer);line-height:1.2;white-space:nowrap}
+.bs.an{background:var(--flaeche-2)}
+.bs.an>span{color:var(--text);font-weight:700}
+.balken-info{min-height:22px;margin-top:10px;font-size:14px;color:var(--soft)}
+.balken-info b{font-family:var(--f-zahl);font-weight:600;color:var(--text)}
+.legende{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:13px;color:var(--soft)}
+.legende span{display:inline-flex;align-items:center;gap:7px}
+
+/* Liste: Kopf mit Filter, Monate als Zwischentitel */
+.liste-kopf{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:22px 2px 10px}
+.liste-kopf .liste-titel{margin:0}
+.filter{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--mulde);border:1px solid var(--linie)}
+.filter button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--soft);font-family:var(--f-text);font-size:14px;font-weight:600;cursor:pointer}
+.filter button[aria-pressed=true]{background:var(--flaeche);border-color:var(--linie-2);color:var(--text)}
+.mk{display:flex;justify-content:space-between;gap:12px;padding:14px 0 6px;font-size:13px;font-weight:600;color:var(--soft);border-bottom:1px solid var(--linie-2)}
+.mk:first-child{padding-top:0}
+.mk b{font-family:var(--f-zahl);font-variant-numeric:tabular-nums;color:var(--text)}
+.eintrag .s::before{content:"○";display:inline-block;width:1.2em;font-weight:700}
+.eintrag .s.bezahlt::before{content:"✓"}
+.eintrag .r{font-size:13px;color:var(--soft);margin-top:2px;overflow-wrap:anywhere}
+
+/* Abrechnungen */
+.offen-karte .ok-t{font-size:14px;font-weight:600;display:flex;align-items:center;gap:7px}
+.offen-karte .ok-z{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:6px}
+.offen-karte .ok-z b{font-family:var(--f-zahl);font-size:30px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.offen-karte .ok-z span,.offen-karte .ok-u{font-size:13px;color:var(--soft)}
+.offen-karte .ok-u{margin-top:10px;padding-top:10px;border-top:1px solid var(--linie)}
+.abr{background:var(--flaeche);border:1px solid var(--linie);border-radius:20px;padding:16px 18px;margin-bottom:12px}
+.abr-k{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.abr-k .t{min-width:0}
+.abr-k .t b{display:block;font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.abr-k .t span{display:block;font-size:13px;color:var(--ok);font-weight:600;margin-top:2px}
+.abr-k .t span::before{content:"✓ "}
+.abr-k strong{flex:0 0 auto;font-family:var(--f-zahl);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.abr-bar{height:8px;margin:12px 0 10px;border-radius:99px;background:var(--flaeche-2);overflow:hidden}
+.abr-bar i{display:block;height:100%;border-radius:99px;background:var(--mint)}
+.abr-m{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--soft)}
+.abr-m b{font-family:var(--f-zahl);font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.abr .klein{margin-top:12px;width:100%}
+.abr-e{margin-top:10px;border-top:1px solid var(--linie)}
+.ae{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--linie);font-size:14px}
+.ae:last-child{border-bottom:none}
+.ae .d{color:var(--soft);white-space:nowrap}.ae .a{overflow-wrap:anywhere}.ae .h{font-family:var(--f-zahl);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.abr-e .leer{font-size:13px}
+
+/* Breit (iPad quer, Computer): zwei Spalten, Formular links, Konto und Abrechnungen rechts */
+@media(min-width:900px){
+  body{padding-bottom:max(28px,env(safe-area-inset-bottom))}
+  .seite{max-width:1120px}
+  .rahmen{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:28px;align-items:start}
+  .spalte-l{display:block}
+  #seite[data-tab=form] #tafelZeiten{display:block}
+  .kurz{display:none}
+  .reiter{position:static;justify-content:flex-start;gap:4px;padding:4px;margin-bottom:14px;border:1px solid var(--linie);border-radius:14px;background:var(--mulde)}
+  .reiter #tabForm{display:none}
+  .reiter button{flex:1 1 0;max-width:none;min-height:48px;flex-direction:row;gap:8px;font-size:14px;border-radius:10px}
+  .reiter button[aria-pressed=true]{background:var(--flaeche)}
+  .reiter svg{width:20px;height:20px}
+  .ring{width:144px;height:144px}
+  .konto-w{grid-template-columns:1fr 1fr}
+}
+@media(min-width:1200px){.rahmen{grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:36px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -146,7 +256,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
     <p id="gesperrtText">Bitte frag deinen Auftraggeber nach einem neuen Link.</p>
   </div>
 
-  <main id="seite" hidden>
+  <main id="seite" hidden data-tab="form">
     <header class="kopf">
       <div class="marke">ESTRIQ · Zeiterfassung</div>
       <div class="firma" id="firma"></div>
@@ -154,75 +264,113 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
       <div class="person">Zeiten für <b id="person"></b></div>
     </header>
 
-    <section class="karte" id="konto" hidden aria-labelledby="kontoTitel">
-      <div class="konto-t" id="kontoTitel">Dein Zeitkonto</div>
-      <div class="konto-w">
-        <div><span>Guthaben</span><b id="kOffen">—</b><small id="kOffenU"></small></div>
-        <div><span>Bezahlt</span><b id="kBezahlt">—</b><small id="kBezahltU"></small></div>
+    <div class="rahmen">
+      <div class="spalte-l" id="tafelForm">
+        <button type="button" class="kurz" id="kurz" hidden><span id="kurzText"></span><span class="kurz-pf" aria-hidden="true">›</span></button>
+      <form id="form" novalidate>
+        <section class="karte">
+          <div class="feld">
+            <label for="tag">Arbeitstag</label>
+            <input type="date" id="tag" required>
+          </div>
+          <div class="feld">
+            <label for="taetigkeit">Tätigkeit</label>
+            <select id="taetigkeit"></select>
+          </div>
+          <div class="feld">
+            <label for="beschreibung">Was hast du gemacht?</label>
+            <textarea id="beschreibung" maxlength="500" placeholder="z. B. Rasen vorne und hinten gemäht"></textarea>
+            <div class="hinweis" id="beschreibungHinweis">Ein paar Stichworte reichen.</div>
+          </div>
+        </section>
+
+        <section class="karte">
+          <div class="wahl" role="group" aria-label="Zeit eingeben mit">
+            <button type="button" id="modusRegler" aria-pressed="true">Schieberegler</button>
+            <button type="button" id="modusDirekt" aria-pressed="false">Direkteingabe</button>
+          </div>
+          <div class="zeit" id="zeit" role="status" aria-live="polite">
+            <div class="uhr" id="zBeginn">07:00</div><div class="pfeil" aria-hidden="true">→</div><div class="uhr" id="zEnde">16:00</div>
+            <div class="unter"><span>Pause <b id="zPause">60 Min</b></span><span>Arbeitszeit <b id="zStd">8 Std.</b></span></div>
+          </div>
+
+          <div id="teilRegler">
+            <div class="regler">
+              <div class="regler-kopf"><label for="rBeginn">Beginn</label><output id="oBeginn">07:00</output></div>
+              <input type="range" id="rBeginn" min="0" max="1425" step="15" value="420">
+            </div>
+            <div class="regler">
+              <div class="regler-kopf"><label for="rEnde">Ende</label><output id="oEnde">16:00</output></div>
+              <input type="range" id="rEnde" min="15" max="1440" step="15" value="960">
+            </div>
+            <div class="regler">
+              <div class="regler-kopf"><label for="rPause">Pause</label><output id="oPause">60 Min</output></div>
+              <input type="range" id="rPause" min="0" max="180" step="5" value="60">
+            </div>
+          </div>
+
+          <div id="teilDirekt" class="direkt" hidden>
+            <div><label for="dBeginn">Beginn</label><input type="time" id="dBeginn" value="07:00"></div>
+            <div><label for="dEnde">Ende</label><input type="time" id="dEnde" value="16:00"></div>
+            <div class="ganz"><label for="dPause">Pause in Minuten</label><input type="number" id="dPause" min="0" max="600" step="5" inputmode="numeric" value="60"></div>
+          </div>
+        </section>
+
+        <div class="aendert" id="aendert" hidden>
+          <span id="aendertText"></span>
+          <button type="button" class="klein" id="abbrechen">Abbrechen</button>
+        </div>
+        <button type="submit" class="senden" id="senden">Zeiten übermitteln</button>
+        <div class="meldung" id="meldung" role="status" aria-live="polite"></div>
+      </form>
       </div>
-      <div class="konto-j" id="kJahr"></div>
-    </section>
 
-    <form id="form" novalidate>
-      <section class="karte">
-        <div class="feld">
-          <label for="tag">Arbeitstag</label>
-          <input type="date" id="tag" required>
-        </div>
-        <div class="feld">
-          <label for="taetigkeit">Tätigkeit</label>
-          <select id="taetigkeit"></select>
-        </div>
-        <div class="feld">
-          <label for="beschreibung">Was hast du gemacht?</label>
-          <textarea id="beschreibung" maxlength="500" placeholder="z. B. Rasen vorne und hinten gemäht"></textarea>
-          <div class="hinweis" id="beschreibungHinweis">Ein paar Stichworte reichen.</div>
-        </div>
-      </section>
+      <div class="spalte-r">
+        <nav class="reiter" id="reiter" aria-label="Bereiche">
+          <button type="button" id="tabForm" data-tab="form" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg><span>Eintragen</span></button>
+          <button type="button" id="tabZeiten" data-tab="zeiten" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Meine Zeiten</span></button>
+          <button type="button" id="tabAbr" data-tab="abr" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg><span>Abrechnungen</span></button>
+        </nav>
 
-      <section class="karte">
-        <div class="wahl" role="group" aria-label="Zeit eingeben mit">
-          <button type="button" id="modusRegler" aria-pressed="true">Schieberegler</button>
-          <button type="button" id="modusDirekt" aria-pressed="false">Direkteingabe</button>
-        </div>
-        <div class="zeit" id="zeit" role="status" aria-live="polite">
-          <div class="uhr" id="zBeginn">07:00</div><div class="pfeil" aria-hidden="true">→</div><div class="uhr" id="zEnde">16:00</div>
-          <div class="unter"><span>Pause <b id="zPause">60 Min</b></span><span>Arbeitszeit <b id="zStd">8 Std.</b></span></div>
-        </div>
+        <div class="tafel" id="tafelZeiten">
+          <section class="karte" id="konto" hidden aria-labelledby="kontoTitel">
+            <div class="konto-t" id="kontoTitel">Dein Zeitkonto</div>
+            <div class="konto-g">
+              <div class="ring" id="kRing" aria-hidden="true"></div>
+              <div class="konto-w">
+                <div><span><i class="tupf o" aria-hidden="true"></i>Noch offen</span><b id="kOffen">—</b><small id="kOffenU"></small></div>
+                <div><span><i class="tupf b" aria-hidden="true"></i>Bezahlt</span><b id="kBezahlt">—</b><small id="kBezahltU"></small></div>
+              </div>
+            </div>
+            <div class="konto-j" id="kJahr"></div>
+          </section>
 
-        <div id="teilRegler">
-          <div class="regler">
-            <div class="regler-kopf"><label for="rBeginn">Beginn</label><output id="oBeginn">07:00</output></div>
-            <input type="range" id="rBeginn" min="0" max="1425" step="15" value="420">
+          <section class="karte" id="monate" hidden aria-labelledby="monateTitel">
+            <div class="konto-t" id="monateTitel">Stunden je Monat</div>
+            <div class="balken" id="balken" tabindex="0" role="group" aria-describedby="balkenInfo"></div>
+            <div class="balken-info" id="balkenInfo" aria-live="polite"></div>
+            <div class="legende"><span><i class="tupf b" aria-hidden="true"></i>Bezahlt</span><span><i class="tupf o" aria-hidden="true"></i>Noch offen</span></div>
+          </section>
+
+          <div class="liste-kopf">
+            <h2 class="liste-titel">Deine Einträge</h2>
+            <div class="filter" id="filter" role="group" aria-label="Einträge zeigen" hidden>
+              <button type="button" data-filter="alle" aria-pressed="true">Alle</button>
+              <button type="button" data-filter="offen" aria-pressed="false">Offen</button>
+              <button type="button" data-filter="bezahlt" aria-pressed="false">Bezahlt</button>
+            </div>
           </div>
-          <div class="regler">
-            <div class="regler-kopf"><label for="rEnde">Ende</label><output id="oEnde">16:00</output></div>
-            <input type="range" id="rEnde" min="15" max="1440" step="15" value="960">
-          </div>
-          <div class="regler">
-            <div class="regler-kopf"><label for="rPause">Pause</label><output id="oPause">60 Min</output></div>
-            <input type="range" id="rPause" min="0" max="180" step="5" value="60">
-          </div>
+          <section class="karte" id="liste"></section>
+          <div class="liste-hinweis" id="listeHinweis" hidden></div>
         </div>
 
-        <div id="teilDirekt" class="direkt" hidden>
-          <div><label for="dBeginn">Beginn</label><input type="time" id="dBeginn" value="07:00"></div>
-          <div><label for="dEnde">Ende</label><input type="time" id="dEnde" value="16:00"></div>
-          <div class="ganz"><label for="dPause">Pause in Minuten</label><input type="number" id="dPause" min="0" max="600" step="5" inputmode="numeric" value="60"></div>
+        <div class="tafel" id="tafelAbr">
+          <h2 class="liste-titel">Abrechnungen</h2>
+          <section class="karte offen-karte" id="abrOffen" hidden></section>
+          <div id="abrListe"></div>
         </div>
-      </section>
-
-      <div class="aendert" id="aendert" hidden>
-        <span id="aendertText"></span>
-        <button type="button" class="klein" id="abbrechen">Abbrechen</button>
       </div>
-      <button type="submit" class="senden" id="senden">Zeiten übermitteln</button>
-      <div class="meldung" id="meldung" role="status" aria-live="polite"></div>
-    </form>
-
-    <h2 class="liste-titel">Deine letzten Einträge</h2>
-    <section class="karte" id="liste"></section>
-    <div class="liste-hinweis" id="listeHinweis" hidden></div>
+    </div>
     <div class="fuss">Tipp: Leg diese Seite auf deinem Startbildschirm ab.</div>
   </main>
 </div>
@@ -236,15 +384,95 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
 
   // Dieselbe Liste wie im Dashboard (app.js, ZEIT_TAETIGKEITEN). Bei einer Änderung beide Stellen anpassen.
   var TAETIGKEITEN = [
-    ["rasen", "Rasen mähen"], ["hecke", "Hecken und Sträucher schneiden"], ["beete", "Beete pflegen, Unkraut entfernen"],
-    ["laub", "Laub beseitigen"], ["baum", "Bäume schneiden und pflegen"], ["giessen", "Pflanzen bewässern"],
-    ["wege", "Wege, Hof und Einfahrt reinigen"], ["winter", "Winterdienst: räumen und streuen"],
-    ["treppenhaus", "Treppenhaus und Gemeinschaftsräume reinigen"], ["muell", "Mülltonnen und Müllplatz"],
-    ["neuanlage", "Garten neu anlegen oder umgestalten"], ["reparatur", "Reparatur und Instandhaltung"], ["sonstiges", "Sonstiges"]
+    ["rasen", "Rasen mähen", "Rasen und Wiese"],
+    ["rasenpflege", "Rasen vertikutieren, düngen, nachsäen", "Rasen und Wiese"],
+    ["rasenkante", "Rasenkanten stechen", "Rasen und Wiese"],
+    ["wiese", "Wiese und Böschung mähen", "Rasen und Wiese"],
+    ["rasenneu", "Rasen neu anlegen, Rollrasen verlegen", "Rasen und Wiese"],
+    ["hecke", "Hecken und Sträucher schneiden", "Hecken, Gehölze und Bäume"],
+    ["baum", "Bäume schneiden und pflegen", "Hecken, Gehölze und Bäume"],
+    ["faellung", "Baum fällen, Wurzel fräsen", "Hecken, Gehölze und Bäume"],
+    ["gehoelzpflanzung", "Bäume, Sträucher und Hecken pflanzen", "Hecken, Gehölze und Bäume"],
+    ["beete", "Beete pflegen, Unkraut entfernen", "Beete und Pflanzen"],
+    ["mulch", "Mulchen, Rindenmulch auffüllen", "Beete und Pflanzen"],
+    ["stauden", "Stauden und Blumen pflanzen", "Beete und Pflanzen"],
+    ["giessen", "Pflanzen bewässern", "Beete und Pflanzen"],
+    ["bewaesserung", "Bewässerungsanlage einrichten und warten", "Beete und Pflanzen"],
+    ["laub", "Laub beseitigen", "Beete und Pflanzen"],
+    ["gruenschnitt", "Grünschnitt abfahren und entsorgen", "Beete und Pflanzen"],
+    ["wege", "Wege, Hof und Einfahrt reinigen", "Wege, Pflaster und Plätze"],
+    ["fugen", "Pflasterfugen reinigen, Unkraut entfernen", "Wege, Pflaster und Plätze"],
+    ["pflaster", "Pflasterarbeiten: verlegen und reparieren", "Wege, Pflaster und Plätze"],
+    ["terrasse", "Terrasse und Plattenbelag bauen", "Wege, Pflaster und Plätze"],
+    ["randsteine", "Randsteine, Kanten und Einfassungen setzen", "Wege, Pflaster und Plätze"],
+    ["kies", "Kies, Schotter und Splitt einbauen", "Wege, Pflaster und Plätze"],
+    ["entwaesserung", "Entwässerung, Rinnen und Sickerschacht", "Wege, Pflaster und Plätze"],
+    ["erdarbeiten", "Erdarbeiten, Aushub und Planieren", "Erdbau, Mauern und Zäune"],
+    ["mauer", "Mauern, Palisaden und Stufen", "Erdbau, Mauern und Zäune"],
+    ["zaun", "Zaun, Tor und Sichtschutz", "Erdbau, Mauern und Zäune"],
+    ["holzpflege", "Holz pflegen: Terrasse, Zaun, Möbel", "Erdbau, Mauern und Zäune"],
+    ["spielplatz", "Spielplatz pflegen, Sand erneuern", "Ausstattung und Wasser"],
+    ["teich", "Teich und Wasserflächen pflegen", "Ausstattung und Wasser"],
+    ["gruendach", "Dachbegrünung pflegen", "Ausstattung und Wasser"],
+    ["winter", "Winterdienst: räumen und streuen", "Reinigung und Winterdienst"],
+    ["treppenhaus", "Treppenhaus und Gemeinschaftsräume reinigen", "Reinigung und Winterdienst"],
+    ["muell", "Mülltonnen und Müllplatz", "Reinigung und Winterdienst"],
+    ["dachrinne", "Dachrinne reinigen", "Reinigung und Winterdienst"],
+    ["neuanlage", "Garten neu anlegen oder umgestalten", "Sonstiges"],
+    ["reparatur", "Reparatur und Instandhaltung", "Sonstiges"],
+    ["material", "Material besorgen, Fahrten", "Sonstiges"],
+    ["sonstiges", "Sonstiges", "Sonstiges"]
   ];
-  var TAETIGKEITEN_EN = { rasen: "Mow the lawn", hecke: "Trim hedges and shrubs", beete: "Tend beds, pull weeds", laub: "Clear leaves", baum: "Prune and care for trees",
-    giessen: "Water plants", wege: "Clean paths, yard and driveway", winter: "Snow removal: plow and salt", treppenhaus: "Clean stairwell and common areas",
-    muell: "Trash cans and trash area", neuanlage: "Plant or redesign the garden", reparatur: "Repairs and maintenance", sonstiges: "Other" };
+  var TAETIGKEITEN_EN = {
+    rasen: "Mow the lawn",
+    rasenpflege: "Scarify, fertilize and reseed the lawn",
+    rasenkante: "Edge the lawn",
+    wiese: "Mow meadow and slopes",
+    rasenneu: "Seed a new lawn or lay sod",
+    hecke: "Trim hedges and shrubs",
+    baum: "Prune and care for trees",
+    faellung: "Fell a tree, grind the stump",
+    gehoelzpflanzung: "Plant trees, shrubs and hedges",
+    beete: "Tend beds, pull weeds",
+    mulch: "Mulch the beds",
+    stauden: "Plant perennials and flowers",
+    giessen: "Water plants",
+    bewaesserung: "Install and service irrigation",
+    laub: "Clear leaves",
+    gruenschnitt: "Haul away green waste",
+    wege: "Clean paths, yard and driveway",
+    fugen: "Clean paving joints, remove weeds",
+    pflaster: "Paving: lay and repair",
+    terrasse: "Build patio and slab paving",
+    randsteine: "Set curbs, edging and borders",
+    kies: "Lay gravel and crushed stone",
+    entwaesserung: "Drainage, gutters and soakaways",
+    erdarbeiten: "Earthwork, digging and grading",
+    mauer: "Walls, palisades and steps",
+    zaun: "Fence, gate and privacy screen",
+    holzpflege: "Treat wood: deck, fence, furniture",
+    spielplatz: "Maintain playground, replace sand",
+    teich: "Maintain pond and water features",
+    gruendach: "Maintain green roof",
+    winter: "Snow removal: plow and salt",
+    treppenhaus: "Clean stairwell and common areas",
+    muell: "Trash cans and trash area",
+    dachrinne: "Clean the gutters",
+    neuanlage: "Plant or redesign the garden",
+    reparatur: "Repairs and maintenance",
+    material: "Buy materials, trips",
+    sonstiges: "Other"
+  };
+  var GRUPPEN_EN = {
+    "Rasen und Wiese": "Lawn and meadow",
+    "Hecken, Gehölze und Bäume": "Hedges, shrubs and trees",
+    "Beete und Pflanzen": "Beds and plants",
+    "Wege, Pflaster und Plätze": "Paths, paving and yards",
+    "Erdbau, Mauern und Zäune": "Earthwork, walls and fences",
+    "Ausstattung und Wasser": "Features and water",
+    "Reinigung und Winterdienst": "Cleaning and winter service",
+    "Sonstiges": "Other"
+  };
   var FEHLER_EN = {
     zeit_ungueltig: "The end has to be after the start.",
     pause_ungueltig: "The break is longer than the working time.",
@@ -264,7 +492,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
     "Ein paar Stichworte reichen.": "A few words are enough.", "Zeit eingeben mit": "Enter time with", "Schieberegler": "Sliders", "Direkteingabe": "Type it in",
     "Pause": "Break", "Arbeitszeit": "Working time", "Beginn": "Start", "Ende": "End", "Pause in Minuten": "Break in minutes", "Abbrechen": "Cancel",
     "Zeiten übermitteln": "Submit hours", "Deine letzten Einträge": "Your latest entries", "Tipp: Leg diese Seite auf deinem Startbildschirm ab.": "Tip: Add this page to your home screen.",
-    "Zeiten eintragen": "Log hours"
+    "Zeiten eintragen": "Log hours", "Noch offen": "Not yet paid", "Stunden je Monat": "Hours per month", "Deine Einträge": "Your entries",
+    "Alle": "All", "Offen": "Open", "Abrechnungen": "Payments", "Eintragen": "Log hours", "Meine Zeiten": "My hours", "Bereiche": "Sections", "Einträge zeigen": "Show entries"
   };
   function englisch() {
     document.documentElement.lang = "en-US";
@@ -275,6 +504,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
     });
     if (STATISCH_EN[document.title]) document.title = STATISCH_EN[document.title];
     Array.prototype.forEach.call($("taetigkeit").options, function (o) { if (TAETIGKEITEN_EN[o.value]) o.textContent = TAETIGKEITEN_EN[o.value]; });
+    Array.prototype.forEach.call($("taetigkeit").querySelectorAll("optgroup"), function (g) { if (GRUPPEN_EN[g.label]) g.label = GRUPPEN_EN[g.label]; });
   }
   var FEHLER = {
     zeit_ungueltig: "Das Ende muss nach dem Beginn liegen.",
@@ -363,7 +593,12 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
   // ---------- Formular ----------
   var heute = new Date(), frueh = new Date(heute.getTime() - 92 * 864e5), morgen = new Date(heute.getTime() + 864e5);
   $("tag").value = iso(heute); $("tag").min = iso(frueh); $("tag").max = iso(morgen);
-  TAETIGKEITEN.forEach(function (x) { var o = document.createElement("option"); o.value = x[0]; o.textContent = x[1]; $("taetigkeit").appendChild(o); });
+  // Auswahl mit Gruppen (GaLaBau-Bereiche)
+  TAETIGKEITEN.forEach(function (x) {
+    var sel = $("taetigkeit"), g = sel.lastElementChild;
+    if (!g || g.tagName !== "OPTGROUP" || g.getAttribute("data-g") !== x[2]) { g = document.createElement("optgroup"); g.label = x[2]; g.setAttribute("data-g", x[2]); sel.appendChild(g); }
+    var o = document.createElement("option"); o.value = x[0]; o.textContent = x[1]; g.appendChild(o);
+  });
   var letzte = merk.lesen("estriq_zeit_art"); if (letzte && artName(letzte) !== letzte) $("taetigkeit").value = letzte;
   function hinweisBeschreibung() {
     $("beschreibungHinweis").textContent = $("taetigkeit").value === "sonstiges"
@@ -373,27 +608,69 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
   hinweisBeschreibung();
 
   var eintraege = [], doppeltBestaetigt = "", bearbeite = null, standVorher = null;
+  var konto = null, zahlungen = [], monate = [], filterArt = "alle", gewaehlt = null;
+  var breit = window.matchMedia ? window.matchMedia("(min-width: 900px)") : { matches: false };
   function knopf(text, klasse) { var b = document.createElement("button"); b.type = "button"; b.className = "klein" + (klasse ? " " + klasse : ""); b.textContent = text; return b; }
+  function el(tag, klasse, text) { var e = document.createElement(tag); if (klasse) e.className = klasse; if (text != null) e.textContent = text; return e; }
+  var summe = function (liste) { return liste.reduce(function (a, e) { return a + (Number(e.minuten) || 0); }, 0); };
+  var monatName = function (k) { var d = new Date(String(k).slice(0, 7) + "-15T12:00:00"); return isNaN(d) ? String(k) : d.toLocaleDateString(LOC(), { month: "long", year: "numeric" }); };
+  var tagKurz = function (s) { var d = new Date(String(s).slice(0, 10) + "T12:00:00"); return isNaN(d) ? String(s) : d.toLocaleDateString(LOC(), { day: "2-digit", month: "2-digit" }); };
+  var spanne = function (von, bis) { von = String(von || "").slice(0, 10); bis = String(bis || "").slice(0, 10); return !von ? "" : von === bis ? datum(von) : tagKurz(von) + "–" + datum(bis); };
+  var euro = function (v) { return Number(v).toLocaleString(LOC(), { style: "currency", currency: US ? "USD" : "EUR" }); };
+  var anzahlText = function (n) { return n === 1 ? L("1 Einsatz", "1 job") : n + L(" Einsätze", " jobs"); };
+  var belegVon = function (e) { return String(e.beleg || "").trim() || null; };
+  var mitStatus = function () { return !!konto || eintraege.some(function (e) { return e.bezahlt_am !== undefined; }); };
+
+  // ---------- Bereiche: Eintragen, Meine Zeiten, Abrechnungen ----------
+  var aktiv = "form";
+  function tab(t, still) {
+    aktiv = t; $("seite").setAttribute("data-tab", t);
+    [["form", "tabForm"], ["zeiten", "tabZeiten"], ["abr", "tabAbr"]].forEach(function (x) {
+      var an = x[0] === t || (breit.matches && t === "form" && x[0] === "zeiten");
+      $(x[1]).setAttribute("aria-pressed", String(an));
+    });
+    if (!still && !breit.matches) try { window.scrollTo(0, 0); } catch (e) {}
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#reiter button"), function (b) { b.onclick = function () { tab(b.getAttribute("data-tab")); }; });
+  $("kurz").onclick = function () { tab("zeiten"); };
+  if (breit.addEventListener) breit.addEventListener("change", function () { tab(aktiv, true); });
+  Array.prototype.forEach.call(document.querySelectorAll("#filter button"), function (b) {
+    b.onclick = function () {
+      filterArt = b.getAttribute("data-filter");
+      Array.prototype.forEach.call(document.querySelectorAll("#filter button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      zeichneListe();
+    };
+  });
+
+  // ---------- Meine Zeiten: nach Monaten, mit Filter ----------
   function zeichneListe() {
     var l = $("liste"); l.textContent = "";
-    if (!eintraege.length) { var leer = document.createElement("div"); leer.className = "leer"; leer.textContent = L("Noch kein Eintrag. Dein erster erscheint hier, sobald du ihn übermittelt hast.", "No entries yet. Your first one appears here once you submit it."); l.appendChild(leer); return; }
-    eintraege.forEach(function (e) {
-      var z = document.createElement("div"); z.className = "eintrag";
-      var links = document.createElement("div"); links.className = "links";
-      var n = document.createElement("div"); n.className = "n"; n.textContent = artName(e.taetigkeit); links.appendChild(n);
-      var m = document.createElement("div"); m.className = "m";
-      m.textContent = tagText(e.tag) + (e.beginn && e.ende ? " · " + zeigText(e.beginn) + "–" + zeigText(e.ende) : "") + (Number(e.pause_min) > 0 ? " · " + e.pause_min + L(" Min Pause", " min break") : "");
-      links.appendChild(m);
-      if (e.beschreibung) { var b = document.createElement("div"); b.className = "b"; b.textContent = e.beschreibung; links.appendChild(b); }
+    var status = eintraege.some(function (e) { return e.bezahlt_am !== undefined; });
+    $("filter").hidden = !status || !eintraege.length;
+    if (!eintraege.length) { l.appendChild(el("div", "leer", L("Noch kein Eintrag. Dein erster erscheint hier, sobald du ihn übermittelt hast.", "No entries yet. Your first one appears here once you submit it."))); return; }
+    var zeigen = eintraege.filter(function (e) { return !status || filterArt === "alle" || (filterArt === "offen" ? !e.bezahlt_am : !!e.bezahlt_am); });
+    if (!zeigen.length) { l.appendChild(el("div", "leer", filterArt === "offen" ? L("Alles ist bezahlt – nichts offen.", "Everything is paid – nothing open.") : L("Noch nichts bezahlt.", "Nothing paid yet."))); return; }
+    var monat = "", kopf = null;
+    zeigen.forEach(function (e) {
+      var mk = String(e.tag).slice(0, 7);
+      if (mk !== monat) { monat = mk; var h = el("div", "mk"); h.appendChild(el("span", "", monatName(mk))); kopf = { b: el("b"), min: 0 }; h.appendChild(kopf.b); l.appendChild(h); }
+      kopf.min += Number(e.minuten) || 0; kopf.b.textContent = std(kopf.min);
+      var z = el("div", "eintrag"), links = el("div", "links");
+      links.appendChild(el("div", "n", artName(e.taetigkeit)));
+      links.appendChild(el("div", "m", tagText(e.tag) + (e.beginn && e.ende ? " · " + zeigText(e.beginn) + "–" + zeigText(e.ende) : "") + (Number(e.pause_min) > 0 ? " · " + e.pause_min + L(" Min Pause", " min break") : "")));
+      if (e.beschreibung) links.appendChild(el("div", "b", e.beschreibung));
       // Ob bezahlt oder offen, steht als Wort da (nur, wenn die Datenbank das Zeitkonto schon kennt)
-      if (e.bezahlt_am !== undefined) {
-        var st = document.createElement("div"); st.className = "s" + (e.bezahlt_am ? " bezahlt" : "");
-        st.textContent = e.bezahlt_am ? L("Bezahlt am ", "Paid on ") + datum(e.bezahlt_am) : L("Noch nicht bezahlt", "Not paid yet"); links.appendChild(st);
+      // Freigabe durch den Auftraggeber (nur, wenn die Datenbank sie schon kennt)
+      if (e.freigegeben_am !== undefined && !e.bezahlt_am) {
+        links.appendChild(el("div", "s " + (e.freigegeben_am ? "bestaetigt" : "wartet"), e.freigegeben_am ? L("Bestätigt am ", "Confirmed on ") + datum(e.freigegeben_am) : L("Wartet auf Bestätigung", "Waiting for confirmation")));
       }
-      var s = document.createElement("div"); s.className = "std"; s.textContent = std(Number(e.minuten) || 0);
-      z.appendChild(links); z.appendChild(s);
+      if (e.bezahlt_am !== undefined && (e.bezahlt_am || e.freigegeben_am !== null)) {
+        links.appendChild(el("div", "s" + (e.bezahlt_am ? " bezahlt" : ""), e.bezahlt_am ? L("Bezahlt am ", "Paid on ") + datum(e.bezahlt_am) : L("Noch nicht bezahlt", "Not paid yet")));
+        if (e.bezahlt_am && belegVon(e)) links.appendChild(el("div", "r", L("Abrechnung: ", "Payment: ") + belegVon(e)));
+      }
+      z.appendChild(links); z.appendChild(el("div", "std", std(Number(e.minuten) || 0)));
       if (e.aenderbar && e.id) {
-        var k = document.createElement("div"); k.className = "knoepfe";
+        var k = el("div", "knoepfe");
         var ae = knopf(L("Ändern", "Edit")), lo = knopf(L("Löschen", "Delete"), "warn");
         ae.onclick = function () { bearbeiten(e); };
         lo.onclick = function () { loeschen(e, lo); };
@@ -403,18 +680,122 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
     });
   }
 
-  // Zeitkonto: Guthaben = eingetragen, aber noch nicht bezahlt
+  // Zeitkonto: Guthaben = eingetragen, aber noch nicht bezahlt. Ring: bezahlt (grün) und offen (gestreift).
+  function ring(bez, off) {
+    var C = 2 * Math.PI * 42, ges = bez + off, luecke = bez > 0 && off > 0 ? 1.6 : 0;
+    var lb = ges ? Math.max(0, bez / ges * C - luecke) : 0, lo = ges ? Math.max(0, off / ges * C - luecke) : 0;
+    var svg = '<svg viewBox="0 0 100 100"><circle class="r0" cx="50" cy="50" r="42"/>'
+      + (bez > 0 ? '<circle class="rb" cx="50" cy="50" r="42" stroke-dasharray="' + lb.toFixed(2) + ' ' + C.toFixed(2) + '"/>' : "")
+      + (off > 0 ? '<circle class="ro" cx="50" cy="50" r="42" stroke-dasharray="' + lo.toFixed(2) + ' ' + C.toFixed(2) + '" stroke-dashoffset="' + (-(lb + luecke)).toFixed(2) + '"/>' : "") + "</svg>";
+    var zahl = (Math.round(ges / 60 * 10) / 10).toLocaleString(LOC(), { maximumFractionDigits: 1 });
+    $("kRing").innerHTML = svg + '<div class="ring-m"><b></b><span></span></div>';
+    $("kRing").querySelector("b").textContent = zahl; $("kRing").querySelector("span").textContent = L("Std. gesamt", "hrs total");
+  }
   function zeichneKonto(k) {
-    if (!k) { $("konto").hidden = true; return; }
+    if (!k) { $("konto").hidden = true; $("kurz").hidden = true; return; }
     $("konto").hidden = false;
     var offen = Number(k.offen_min) || 0, bezahlt = Number(k.bezahlt_min) || 0, anzahl = Number(k.offen_anzahl) || 0;
     $("kOffen").textContent = std(offen);
-    $("kOffenU").textContent = offen > 0 ? (anzahl === 1 ? L("1 Eintrag", "1 entry") : anzahl + L(" Einträge", " entries")) + L(", noch nicht bezahlt", ", not paid yet") : L("Alles ist bezahlt.", "Everything is paid.");
+    var wartet = Number(k.wartet_min) || 0, wartetN = Number(k.wartet_anzahl) || 0;
+    $("kOffenU").textContent = (offen > 0 ? (anzahl === 1 ? L("1 Eintrag", "1 entry") : anzahl + L(" Einträge", " entries")) + L(", noch nicht bezahlt", ", not paid yet") : L("Alles ist bezahlt.", "Everything is paid."))
+      + (wartetN > 0 ? L(" · davon ", " · ") + (wartetN === 1 ? L("1 wartet auf Bestätigung", "1 waiting for confirmation") : wartetN + L(" warten auf Bestätigung", " waiting for confirmation")) : "");
     $("kBezahlt").textContent = std(bezahlt);
     $("kBezahltU").textContent = k.zuletzt_am ? L("zuletzt am ", "last on ") + datum(k.zuletzt_am) + ": " + std(Number(k.zuletzt_min) || 0) : L("Noch keine Zahlung gemeldet.", "No payment recorded yet.");
     $("kJahr").textContent = "";
     $("kJahr").appendChild(document.createTextNode(L("Im Jahr " + k.jahr + " eingetragen: ", "Logged in " + k.jahr + ": ")));
     var b = document.createElement("b"); b.textContent = std(Number(k.jahr_min) || 0); $("kJahr").appendChild(b);
+    ring(bezahlt, offen);
+    $("kurz").hidden = false;
+    $("kurzText").textContent = (offen > 0 ? L("Noch offen: ", "Not yet paid: ") + std(offen) : L("Alles ist bezahlt", "Everything is paid"))
+      + (wartet > 0 ? L(" · ", " · ") + std(wartet) + L(" warten auf Bestätigung", " waiting for confirmation") : "") + L(" · Meine Zeiten ansehen", " · See my hours");
+  }
+
+  // ---------- Stunden je Monat (letzte 12 Monate) ----------
+  function monateAusEintraegen() {
+    var h = new Date(), M = [];
+    for (var i = 11; i >= 0; i--) { var d = new Date(h.getFullYear(), h.getMonth() - i, 1); M.push({ jahr: d.getFullYear(), monat: d.getMonth() + 1, offen_min: 0, bezahlt_min: 0 }); }
+    eintraege.forEach(function (e) {
+      var j = Number(String(e.tag).slice(0, 4)), m = Number(String(e.tag).slice(5, 7));
+      M.forEach(function (x) { if (x.jahr === j && x.monat === m) { if (e.bezahlt_am) x.bezahlt_min += Number(e.minuten) || 0; else x.offen_min += Number(e.minuten) || 0; } });
+    });
+    return M;
+  }
+  function zeichneMonate() {
+    var M = monate, box = $("monate"), b = $("balken");
+    var hat = M.some(function (m) { return (Number(m.offen_min) || 0) + (Number(m.bezahlt_min) || 0) > 0; });
+    box.hidden = !hat || !mitStatus(); b.textContent = ""; if (box.hidden) return;
+    var max = Math.max.apply(null, M.map(function (m) { return (Number(m.offen_min) || 0) + (Number(m.bezahlt_min) || 0); })) || 1;
+    M.forEach(function (m, i) {
+      var s = el("div", "bs"); s.setAttribute("data-i", i);
+      var saeule = el("div", "bs-s"), o = el("i", "bo"), p = el("i", "bb");
+      o.style.height = ((Number(m.offen_min) || 0) / max * 100).toFixed(2) + "%"; p.style.height = ((Number(m.bezahlt_min) || 0) / max * 100).toFixed(2) + "%";
+      saeule.appendChild(o); saeule.appendChild(p); s.appendChild(saeule);
+      s.appendChild(el("span", "", new Date(m.jahr, m.monat - 1, 15).toLocaleDateString(LOC(), { month: breit.matches ? "short" : "narrow" }).replace(/\.$/, "")));
+      b.appendChild(s);
+    });
+    b.setAttribute("aria-label", L("Stunden je Monat. Mit den Pfeiltasten einen Monat wählen.", "Hours per month. Use the arrow keys to pick a month."));
+    var letzter = M.length - 1; while (letzter > 0 && !((Number(M[letzter].offen_min) || 0) + (Number(M[letzter].bezahlt_min) || 0))) letzter--;
+    waehleMonat(gewaehlt != null && gewaehlt < M.length ? gewaehlt : letzter);
+  }
+  function waehleMonat(i) {
+    var M = monate; if (!M.length) return;
+    i = Math.max(0, Math.min(M.length - 1, i)); gewaehlt = i;
+    Array.prototype.forEach.call($("balken").children, function (s, j) { s.classList.toggle("an", j === i); });
+    var m = M[i], info = $("balkenInfo"); info.textContent = "";
+    info.appendChild(document.createTextNode(monatName(m.jahr + "-" + zwei(m.monat)) + ": "));
+    var b1 = el("b", "", std(Number(m.bezahlt_min) || 0)); info.appendChild(b1); info.appendChild(document.createTextNode(L(" bezahlt · ", " paid · ")));
+    var b2 = el("b", "", std(Number(m.offen_min) || 0)); info.appendChild(b2); info.appendChild(document.createTextNode(L(" offen", " open")));
+  }
+  $("balken").addEventListener("pointerdown", function (ev) { var s = ev.target.closest && ev.target.closest(".bs"); if (s) waehleMonat(Number(s.getAttribute("data-i"))); });
+  $("balken").addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { ev.preventDefault(); waehleMonat((gewaehlt == null ? monate.length - 1 : gewaehlt) + (ev.key === "ArrowRight" ? 1 : -1)); }
+  });
+
+  // ---------- Abrechnungen: je Rechnung die Stunden, die damit bezahlt wurden ----------
+  function zahlungenAusEintraegen() {
+    var g = {}, liste = [];
+    eintraege.forEach(function (e) {
+      if (!e.bezahlt_am) return;
+      var k = String(e.bezahlt_am).slice(0, 10) + "|" + (belegVon(e) || "");
+      if (!g[k]) { g[k] = { am: String(e.bezahlt_am).slice(0, 10), beleg: belegVon(e), minuten: 0, anzahl: 0, von: e.tag, bis: e.tag, betrag: null }; liste.push(g[k]); }
+      var z = g[k]; z.minuten += Number(e.minuten) || 0; z.anzahl++;
+      if (String(e.tag) < String(z.von)) z.von = e.tag; if (String(e.tag) > String(z.bis)) z.bis = e.tag;
+    });
+    return liste.sort(function (a, b) { return String(b.am).localeCompare(String(a.am)); });
+  }
+  function zeichneAbr() {
+    var o = $("abrOffen"), l = $("abrListe"); o.textContent = ""; l.textContent = "";
+    if (!mitStatus()) { o.hidden = true; l.appendChild(el("div", "karte leer", L("Hier erscheinen deine Abrechnungen, sobald dein Auftraggeber Zeiten als bezahlt markiert.", "Your payments appear here once hours are marked as paid."))); return; }
+    o.hidden = false;
+    var offenE = eintraege.filter(function (e) { return !e.bezahlt_am; });
+    var offenMin = konto ? Number(konto.offen_min) || 0 : summe(offenE), offenN = konto ? Number(konto.offen_anzahl) || 0 : offenE.length;
+    var t = el("div", "ok-t"); t.appendChild(el("i", "tupf o")); t.lastChild.setAttribute("aria-hidden", "true"); t.appendChild(document.createTextNode(L("Noch nicht abgerechnet", "Not paid yet"))); o.appendChild(t);
+    var z = el("div", "ok-z"); z.appendChild(el("b", "", std(offenMin)));
+    var tage = offenE.map(function (e) { return String(e.tag).slice(0, 10); }).sort();
+    z.appendChild(el("span", "", offenMin > 0 ? anzahlText(offenN) + (tage.length ? " · " + spanne(tage[0], tage[tage.length - 1]) : "") : L("Alles ist abgerechnet.", "Everything is paid.")));
+    o.appendChild(z);
+    var abgerechnet = summe(zahlungen), geld = zahlungen.reduce(function (a, x) { return a + (Number(x.betrag) || 0); }, 0);
+    if (zahlungen.length) o.appendChild(el("div", "ok-u", L("Bisher abgerechnet: ", "Paid so far: ") + std(abgerechnet) + L(" in ", " in ") + (zahlungen.length === 1 ? L("1 Abrechnung", "1 payment") : zahlungen.length + L(" Abrechnungen", " payments")) + (geld > 0 ? " · " + euro(geld) : "")));
+    if (!zahlungen.length) { l.appendChild(el("div", "karte leer", L("Noch keine Abrechnung. Sobald Zeiten bezahlt sind, steht hier je Rechnung, welche Stunden dazugehören.", "No payments yet. Once hours are paid, you’ll see which hours each payment covered."))); return; }
+    var max = Math.max.apply(null, zahlungen.map(function (x) { return Number(x.minuten) || 0; })) || 1;
+    zahlungen.forEach(function (x, i) {
+      var a = el("article", "abr"), k = el("div", "abr-k"), tt = el("div", "t");
+      tt.appendChild(el("b", "", x.beleg || L("Abrechnung vom ", "Payment of ") + datum(x.am)));
+      tt.appendChild(el("span", "", L("Bezahlt am ", "Paid on ") + datum(x.am)));
+      k.appendChild(tt); k.appendChild(el("strong", "", std(Number(x.minuten) || 0))); a.appendChild(k);
+      var bar = el("div", "abr-bar"), bi = el("i"); bi.style.width = Math.max(2, (Number(x.minuten) || 0) / max * 100).toFixed(1) + "%"; bar.appendChild(bi); bar.setAttribute("aria-hidden", "true"); a.appendChild(bar);
+      var m = el("div", "abr-m"); m.appendChild(el("span", "", anzahlText(Number(x.anzahl) || 0) + " · " + spanne(x.von, x.bis)));
+      if (Number(x.betrag) > 0) { var bb = el("span"); bb.appendChild(el("b", "", euro(x.betrag))); m.appendChild(bb); }
+      a.appendChild(m);
+      var dazu = eintraege.filter(function (e) { return e.bezahlt_am && String(e.bezahlt_am).slice(0, 10) === String(x.am).slice(0, 10) && belegVon(e) === (x.beleg || null); });
+      var auf = knopf(L("Einsätze zeigen", "Show jobs")), liste = el("div", "abr-e"), id = "abrE" + i;
+      liste.id = id; liste.hidden = true; auf.setAttribute("aria-expanded", "false"); auf.setAttribute("aria-controls", id);
+      dazu.forEach(function (e) { var r = el("div", "ae"); r.appendChild(el("span", "d", tagText(e.tag))); r.appendChild(el("span", "a", artName(e.taetigkeit))); r.appendChild(el("span", "h", std(Number(e.minuten) || 0))); liste.appendChild(r); });
+      if (dazu.length < (Number(x.anzahl) || 0)) liste.appendChild(el("div", "leer", L("Ältere Einsätze stehen hier nicht einzeln.", "Older jobs aren’t listed here.")));
+      auf.onclick = function () { var zu = liste.hidden; liste.hidden = !zu; auf.setAttribute("aria-expanded", String(zu)); auf.textContent = zu ? L("Einsätze ausblenden", "Hide jobs") : L("Einsätze zeigen", "Show jobs"); };
+      a.appendChild(auf); a.appendChild(liste);
+      l.appendChild(a);
+    });
   }
 
   // Einen eigenen Eintrag ändern: Er wird ins Formular geladen, der Knopf speichert die Änderung.
@@ -433,6 +814,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
     $("aendert").hidden = false;
     $("senden").textContent = L("Änderung speichern", "Save changes");
     sag("");
+    tab("form", true);
     $("form").scrollIntoView({ block: "start" });
   }
   function bearbeitenEnde() {
@@ -486,8 +868,13 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
       $("person").textContent = d.name || "";
       document.title = L("Zeiten · ", "Hours · ") + (d.objekt || "ESTRIQ");
       eintraege = d.eintraege || [];
+      konto = d.konto || null;
+      zahlungen = Array.isArray(d.zahlungen) ? d.zahlungen.map(function (x) { return { am: x.am, beleg: String(x.beleg || "").trim() || null, minuten: x.minuten, anzahl: x.anzahl, von: x.von, bis: x.bis, betrag: x.betrag }; }) : zahlungenAusEintraegen();
+      monate = Array.isArray(d.monate) ? d.monate : monateAusEintraegen();
       zeichneListe();
-      zeichneKonto(d.konto);
+      zeichneKonto(konto);
+      zeichneMonate();
+      zeichneAbr();
       var frist = Number(d.frist_tage) || 0;
       $("listeHinweis").hidden = !(frist > 0 && eintraege.length);
       $("listeHinweis").textContent = L("Eigene Einträge kannst du " + frist + " Tage lang ändern oder löschen, solange sie nicht bezahlt sind.", "You can edit or delete your own entries for " + frist + " days, as long as they haven’t been paid.");
@@ -525,7 +912,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
         if (aendern) bearbeitenEnde(); else { merk.setzen("estriq_zeit_art", art); $("beschreibung").value = ""; }
         doppeltBestaetigt = "";
         fertig();
-        sag((aendern ? L("Geändert: ", "Changed: ") : L("Gespeichert: ", "Saved: ")) + zeile, "gut");
+        sag((aendern ? L("Geändert: ", "Changed: ") : L("Gespeichert: ", "Saved: ")) + zeile + (konto && konto.wartet_min !== undefined ? L(" · wartet auf Bestätigung", " · waiting for confirmation") : ""), "gut");
         return lade();
       }
       // Der Eintrag lässt sich nicht mehr ändern: zurück zum normalen Formular
@@ -537,6 +924,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
   });
 
   modus(stand.modus);
+  tab("form", true);
   if (US) englisch();
   if (!token) { sperre(L("Hier fehlt der Link", "The link is missing"), L("Öffne bitte den Link, den du von deinem Auftraggeber bekommen hast.", "Please open the link you received.")); return; }
   lade().catch(function (e) {
