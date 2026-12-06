@@ -262,81 +262,60 @@
     const de = document.documentElement;
     return themeGueltig((de.getAttribute("data-theme") || "graphit") + (de.getAttribute("data-akzent") ? ":" + de.getAttribute("data-akzent") : ""));
   }
-  // Farbwahl: Vorschau-Kacheln; bei Weiß und Anthrazit ein Knopf „⋯“ und darunter die Akzente
+  // Farbwahl (v=96): Vorschau-Kacheln; bei Weiß und Anthrazit stehen drei Farbpunkte direkt in der Vorschau.
+  // Ein Punkt wählt Schema und Akzent zugleich, die Kachel selbst das Schema mit dem zuletzt gewählten Akzent.
+  const AKZENT_FARBE = { "hell:gruen": "#1F6B4A", "hell:hellblau": "#1F64C0", "hell:anthrazit": "#2B313A",
+    "graphit:gruen": "#4CAF7D", "graphit:blau": "#5AA8F0", "graphit:hellgrau": "#C5CBD3" };
   function schemaKacheln(id) {
-    return `<div class="eq-schemata" id="${id}" role="group" aria-label="Farbschema">
-      ${THEMES.map(th => `<div class="eq-schema-w">
+    return `<div class="eq-schemata eq-schemata2" id="${id}" role="group" aria-label="Farbschema">
+      ${THEMES.map(th => `<div class="eq-schema-w${AKZENTE[th.id] ? " eq-mit-punkten" : ""}">
         <button type="button" class="eq-schema" data-theme="${th.id}" aria-pressed="false">
           <span class="eq-schema-bild" aria-hidden="true"><i><b></b><b class="kurz"></b><b class="ak"></b></i></span>
           <span class="eq-schema-n">${esc(th.name)}</span></button>
-        ${AKZENTE[th.id] ? `<button type="button" class="eq-schema-mehr" data-akzent-fuer="${th.id}" aria-label="Akzentfarbe für ${esc(th.name)} wählen" aria-expanded="false">⋯</button>` : ""}
+        ${AKZENTE[th.id] ? `<div class="eq-punkte-r" role="group" aria-label="Akzentfarbe zu ${esc(th.name)}">${AKZENTE[th.id].map(a =>
+          `<button type="button" class="eq-punkt-k" data-basis="${th.id}" data-akzent="${a.id}" aria-pressed="false" aria-label="${esc(th.name)} mit ${esc(a.name)}" title="${esc(a.name)}"><i style="background:${AKZENT_FARBE[th.id + ":" + a.id]}"></i></button>`).join("")}</div>` : ""}
       </div>`).join("")}
-    </div>
-    <div class="eq-akzente" id="${id}Akzent" hidden>
-      <div class="ef-l" id="${id}AkzentT">Akzentfarbe</div>
-      <div class="eq-akzente-r" role="group" aria-labelledby="${id}AkzentT"></div>
     </div>`;
   }
   // Ein Antippen wechselt sofort sichtbar; beiWahl speichert zusätzlich
   function schemaVerdrahten(wurzel, id, beiWahl) {
     const knoepfe = wurzel.querySelectorAll("#" + id + " .eq-schema");
-    const box = wurzel.querySelector("#" + id + "Akzent");
-    const reihe = box.querySelector(".eq-akzente-r");
+    const punkte = wurzel.querySelectorAll("#" + id + " .eq-punkt-k");
     const merkAkzent = {};          // zuletzt gewählter Akzent je Schema in diesem Fenster
     const waehle = (theme) => {
       themeAnwenden(theme); themeSpeichern(theme);
       if (beiWahl) beiWahl(themeGueltig(theme));
       markiere();
     };
-    const akzentReihe = (basis) => {
-      const liste = AKZENTE[basis];
-      box.hidden = !liste;
-      wurzel.querySelectorAll("#" + id + " .eq-schema-mehr").forEach(b => b.setAttribute("aria-expanded", b.dataset.akzentFuer === basis && !!liste ? "true" : "false"));
-      if (!liste) return;
-      const akt = themeTeile(aktThemeId());
-      const name = (THEMES.find(x => x.id === basis) || {}).name || "";
-      box.querySelector(".ef-l").textContent = "Akzentfarbe zu " + name;
-      reihe.innerHTML = liste.map((a, i) => {
-        const an = akt.basis === basis && (akt.akzent || liste[0].id) === a.id;
-        return `<button type="button" class="eq-akzent" data-akzent="${a.id}" data-basis="${basis}" aria-pressed="${an}">
-          <span class="eq-akzent-f" data-f="${basis}-${a.id}" aria-hidden="true"></span><span>${esc(a.name)}</span></button>`;
-      }).join("");
-      reihe.querySelectorAll(".eq-akzent").forEach(b => b.onclick = () => {
-        merkAkzent[basis] = b.dataset.akzent;
-        waehle(basis + ":" + b.dataset.akzent);
-      });
-    };
-    const VORSCHAU = { "hell:hellblau": ["#1F64C0", "#EEF4FB"], "hell:anthrazit": ["#2B313A", ""], "graphit:blau": ["#5AA8F0", ""], "graphit:hellgrau": ["#C5CBD3", ""] };
     const markiere = () => {
       const t = themeTeile(aktThemeId());
       knoepfe.forEach(b => {
-        // Vorschau zeigt den gewählten Akzent des Schemas
-        const ak = b.dataset.theme === t.basis ? t.akzent : (merkAkzent[b.dataset.theme] || "");
-        const v = VORSCHAU[b.dataset.theme + ":" + ak];
-        b.style.setProperty("--s-ak", v ? v[0] : ""); if (!v) b.style.removeProperty("--s-ak");
-        if (v && v[1]) b.style.setProperty("--s-bg", v[1]); else b.style.removeProperty("--s-bg");
         const an = b.dataset.theme === t.basis;
         b.classList.toggle("active", an);
         b.setAttribute("aria-pressed", an ? "true" : "false");
+        b.parentNode.classList.toggle("active", an);
+        const liste = AKZENTE[b.dataset.theme];
+        if (liste) b.style.setProperty("--s-ak", AKZENT_FARBE[b.dataset.theme + ":" + (an ? (t.akzent || liste[0].id) : (merkAkzent[b.dataset.theme] || liste[0].id))]);
       });
-      akzentReihe(t.basis);
+      punkte.forEach(p => {
+        const liste = AKZENTE[p.dataset.basis];
+        const ak = p.dataset.basis === t.basis ? (t.akzent || liste[0].id) : (merkAkzent[p.dataset.basis] || liste[0].id);
+        const an = p.dataset.akzent === ak;
+        p.classList.toggle("an", an);
+        p.setAttribute("aria-pressed", an && p.dataset.basis === t.basis ? "true" : "false");
+      });
     };
     knoepfe.forEach(b => b.onclick = () => {
       const basis = b.dataset.theme, akt = themeTeile(aktThemeId());
       const akzent = merkAkzent[basis] || (akt.basis === basis ? akt.akzent : "");
       waehle(akzent ? basis + ":" + akzent : basis);
     });
-    wurzel.querySelectorAll("#" + id + " .eq-schema-mehr").forEach(b => b.onclick = () => {
-      const basis = b.dataset.akzentFuer, akt = themeTeile(aktThemeId());
-      if (akt.basis !== basis) waehle(merkAkzent[basis] ? basis + ":" + merkAkzent[basis] : basis);
-      akzentReihe(basis);
-      const erster = reihe.querySelector('[aria-pressed="true"]') || reihe.querySelector("button");
-      if (erster) { try { erster.focus(); } catch (_) {} }
-      box.scrollIntoView({ block: "nearest" });
+    punkte.forEach(p => p.onclick = () => {
+      merkAkzent[p.dataset.basis] = p.dataset.akzent;
+      waehle(p.dataset.basis + ":" + p.dataset.akzent);
     });
     markiere();
   }
-
   /* ---------- ABO / TARIF ---------- */
   // Einzige Quelle für Preise, Grenzen und Leistungen. Tarif-Fenster, Upgrade-Fenster
   // und Empfehlung lesen von hier. Dieselben Texte stehen wörtlich auf der Landing Page.
@@ -7330,9 +7309,9 @@
   // Jede Kachel nennt den Zustand in Worten; Ring und Farbe kommen nur dazu.
 
   // Kreditraten des laufenden Monats über alle Mietobjekte (begonnene, nicht abbezahlte Kredite)
-  function ratenStand() {
+  function ratenStand(streams) {
     const r = { gesamt: 0, gebucht: 0, offen: 0, spaeter: 0, summeOffen: 0, naechste: null, an: kzAn() };
-    mietStreams().forEach(s => FE.creditsOf(s).forEach(kr => {
+    (streams || mietStreams()).forEach(s => FE.creditsOf(s).forEach(kr => {
       const km = kreditMonat(kr);
       if (!km || km.beginnt || km.fertig || !(km.betrag > 0)) return;
       r.gesamt++;
@@ -7355,7 +7334,8 @@
       <g transform="rotate(-90 32 32)">${boegen}</g><text x="32" y="37" text-anchor="middle">${esc(mitte)}</text></svg>`;
   }
 
-  function schluesselReihe(streams, ctx, stand) {
+  function schluesselReihe(streams, ctx, stand, opt) {
+    opt = opt || {};
     const monat = monatsName();
     // 1 Cashflow: Mieten rein, Raten raus, was bleibt
     const ein = ctx.t.ist, aus = ctx.debtMonth, strom = ctx.stromMonat, max = Math.max(ein, aus, Math.abs(strom), 1);
@@ -7364,17 +7344,18 @@
       <span class="eq-key-bs"><i class="${klasse}" style="width:${Math.max(2, Math.abs(betrag) / max * 100).toFixed(1)}%"></i></span><b>${text}</b></span>`;
     // 2 Mieten
     const mGes = stand.bestaetigt + stand.offen.length + stand.spaeter;
+    // v=96: Worte sagen immer „x von y“, damit der Ring nicht rätseln lässt
     const mWort = !stand.vermietet ? "Keine vermietete Einheit" : stand.offen.length ? mehrzahl(stand.offen.length, "Miete", "Mieten") + " offen"
-      : !mGes ? "Keine Miete hinterlegt" : stand.bestaetigt === mGes ? "Alle Mieten da" : !stand.bestaetigt ? "Noch nichts fällig" : "Bisher alle da";
+      : !mGes ? "Keine Miete hinterlegt" : stand.bestaetigt === mGes ? "Alle Mieten da" : !stand.bestaetigt ? "Noch nichts fällig" : stand.bestaetigt + " von " + mGes + " da";
     const mMarke = stand.offen.length ? "" : mGes && stand.bestaetigt === mGes ? `<span class="eq-marke gut">vollständig</span>` : "";
     const mText = stand.offen.length ? "zusammen " + eur(stand.summeOffen) + " · antippen zum Bestätigen"
       : stand.spaeter ? mehrzahl(stand.spaeter, "Miete wird", "Mieten werden") + " später im Monat fällig" : stand.vermietet + " von " + stand.einheiten + " Einheiten vermietet";
     // 3 Kreditraten
-    const r = ratenStand();
-    const rWort = !r.gesamt ? "Keine Rate diesen Monat" : r.offen ? mehrzahl(r.offen, "Rate", "Raten") + " offen" : r.gebucht === r.gesamt ? "Alle Raten gebucht" : !r.gebucht ? "Noch nichts fällig" : "Bisher alle gebucht";
+    const r = ratenStand(streams);
+    const rWort = !r.gesamt ? "Keine Rate diesen Monat" : r.offen ? mehrzahl(r.offen, "Rate", "Raten") + " offen" : r.gebucht === r.gesamt ? "Alle Raten gebucht" : !r.gebucht ? "Noch nichts fällig" : r.gebucht + " von " + r.gesamt + " gebucht";
     const rMarke = r.offen ? "" : r.gesamt && r.gebucht === r.gesamt ? `<span class="eq-marke gut">vollständig</span>` : "";
     const rText = !r.gesamt ? "Kein laufender Kredit an einem Mietobjekt" : r.offen ? "zusammen " + eur(r.summeOffen) + " · antippen zum Bestätigen"
-      : r.spaeter ? "nächste Rate fällig am " + r.naechste.getDate() + "." : mehrzahl(r.gebucht, "Rate", "Raten") + " bestätigt";
+      : r.spaeter ? (r.spaeter === 1 ? "1 Rate wird" : r.spaeter + " Raten werden") + " am " + r.naechste.getDate() + ". fällig" : mehrzahl(r.gebucht, "Rate", "Raten") + " bestätigt";
     const reihe = el(`<div class="eq-key3">
       <button type="button" class="card eq-key eq-key-cf" data-key="cf">
         <span class="eq-key-t">Cashflow im ${esc(monat)}</span>
@@ -7398,15 +7379,26 @@
         <span class="eq-key-d">${esc(rText)}<span class="eq-fakt-pfeil" aria-hidden="true">›</span></span>
       </button>
     </div>`);
-    reihe.querySelector('[data-key="cf"]').onclick = () => openPortfolioSheet("netto", ctx);
+    reihe.querySelector('[data-key="cf"]').onclick = opt.cf || (() => openPortfolioSheet("netto", ctx));
     reihe.querySelector('[data-key="miete"]').onclick = () => {
       if (stand.offen.length) openMietCheckSheet(stand.offen, { vonHand: true });
-      else openPortfolioSheet("auslastung", ctx);
+      else (opt.miete || (() => openPortfolioSheet("auslastung", ctx)))();
     };
     reihe.querySelector('[data-key="raten"]').onclick = () => {
       if (r.offen && r.an) openMonatscheck();
-      else openPortfolioSheet("schuld", ctx);
+      else (opt.raten || (() => openPortfolioSheet("schuld", ctx)))();
     };
+    if (!r.gesamt && opt.ohneKredit) reihe.querySelector('[data-key="raten"]').remove();
+    return reihe;
+  }
+  // Dieselben drei Kacheln oben auf jeder Objektseite (v=96)
+  function objektSchluessel(s) {
+    const m = FE.streamMonthly(s), strom = typeof mieterstromMonat === "function" ? mieterstromMonat(s) : 0;
+    const ctx = { t: { ist: m.gesamt }, debtMonth: m.kreditAbtrag || 0, stromMonat: strom, nettoMonth: m.netto };
+    const zuKarte = (sel) => () => { const k = document.querySelector(sel); if (k) { k.scrollIntoView({ behavior: "smooth", block: "start" }); const b = k.querySelector(".eq-kmp-auf"); if (b && k.classList.contains("eq-kmp")) b.click(); } };
+    const reihe = schluesselReihe([s], ctx, vermietungsStand([s]), { cf: () => openCashflowSheet(s), miete: zuKarte('[data-kmp="einheiten"], #views .eq-tab'), raten: zuKarte('[data-kmp="finanzierung"]'), ohneKredit: true });
+    reihe.classList.add("eq-key3-obj");
+    if (reihe.children.length === 2) reihe.classList.add("eq-key2");
     return reihe;
   }
 
@@ -7816,6 +7808,11 @@
   // Die Projektseite (Phase 7) setzt sich aus denselben Bausteinen zusammen.
 
   // Kopf: Hauptzahl und Zustand des Objekts
+  function objektLeiste(s) {
+    const l = el(`<div class="eq-obj-leiste"><button type="button" class="add-btn" id="editObj">Objekt bearbeiten</button></div>`);
+    l.querySelector("#editObj").onclick = () => openObjektEdit(s, false);
+    return l;
+  }
   function objektKopf(s) {
     const m = FE.streamMonthly(s);
     const stand = vermietungsStand([s]);
@@ -7854,6 +7851,55 @@
     return teile.map(t => { const w = Math.max(0, t.v) / summe * W, r = `<rect class="eq-km-${t.k}" x="${x.toFixed(2)}" y="${H - 12}" width="${Math.max(0, w - 1).toFixed(2)}" height="12" rx="2"/>`; x += w; return r; }).join("");
   }
 
+  // v=96: detailreichere Hintergrundgrafiken
+  const kpiMiniFest = (inhalt) => `<span class="eq-kpi-mini eq-kpi-mini-fest" aria-hidden="true"><svg viewBox="0 0 100 40" preserveAspectRatio="xMaxYMax meet">${inhalt}</svg></span>`;
+  // Säulen je Jahr (aufsummiert) mit Ziellinie und Punkt, wo das Ziel erreicht ist
+  function kpiStufen(werte, ziel) {
+    const W = 100, H = 40, n = werte.length, max = Math.max(ziel || 0, ...werte, 1), b = W / n;
+    const Y = (v) => H - 1 - Math.max(0, v) / max * (H - 4);
+    let treffer = -1;
+    const s = werte.map((v, i) => { if (treffer < 0 && ziel && v >= ziel) treffer = i; return `<rect class="eq-km-${treffer >= 0 && i >= treffer ? "gut" : "s"}" x="${(i * b + b * 0.12).toFixed(2)}" y="${Y(v).toFixed(2)}" width="${(b * 0.76).toFixed(2)}" height="${(H - Y(v)).toFixed(2)}" rx="0.8"/>`; }).join("");
+    return s + (ziel ? `<line class="eq-km-z" x1="0" x2="${W}" y1="${Y(ziel).toFixed(2)}" y2="${Y(ziel).toFixed(2)}" vector-effect="non-scaling-stroke"/>` : "");
+  }
+  // Gestapelte Säulen (z. B. Tilgung unten, Zins oben) je Monat
+  function kpiStapel(paare) {
+    const W = 100, H = 40, max = Math.max(...paare.map(p => p.a + p.b), 1), b = W / paare.length;
+    return paare.map((p, i) => { const ha = p.a / max * (H - 3), hb = p.b / max * (H - 3), x = (i * b + b * 0.14).toFixed(2), w = (b * 0.72).toFixed(2);
+      return `<rect class="eq-km-ein" x="${x}" y="${(H - ha).toFixed(2)}" width="${w}" height="${ha.toFixed(2)}"/><rect class="eq-km-aus" x="${x}" y="${(H - ha - hb).toFixed(2)}" width="${w}" height="${hb.toFixed(2)}"/>`; }).join("");
+  }
+  // Fläche mit Jahreslinien und „heute“
+  function kpiVerlauf(punkte, heuteNr) {
+    const W = 100, H = 40, n = Math.max(1, punkte.length - 1), max = Math.max(...punkte.map(p => p.v), 1);
+    const X = (i) => i / n * W, Y = (v) => H - 1 - Math.max(0, v) / max * (H - 4);
+    const linie = punkte.map((p, i) => (i ? "L" : "M") + X(i).toFixed(2) + "," + Y(p.v).toFixed(2)).join(" ");
+    const schritt = punkte.length > 12 * 12 ? 60 : 12;   // lange Kredite: alle fünf Jahre eine Linie
+    const jahre = punkte.map((p, i) => p.nr % schritt === 0 && i ? `<line class="eq-km-g" x1="${X(i).toFixed(2)}" x2="${X(i).toFixed(2)}" y1="0" y2="${H}" vector-effect="non-scaling-stroke"/>` : "").join("");
+    const ih = punkte.findIndex(p => p.nr === heuteNr);
+    const vorher = ih > 0 ? punkte.slice(0, ih + 1).map((p, i) => (i ? "L" : "M") + X(i).toFixed(2) + "," + Y(p.v).toFixed(2)).join(" ") + ` L${X(ih).toFixed(2)},${H} L0,${H} Z` : "";
+    return jahre + `<path class="eq-km-f" d="${linie} L${W},${H} L0,${H} Z"/>` + (vorher ? `<path class="eq-km-f2" d="${vorher}"/>` : "") +
+      `<path class="eq-km-l" d="${linie}" vector-effect="non-scaling-stroke"/>` + (ih >= 0 ? `<line class="eq-km-heute" x1="${X(ih).toFixed(2)}" x2="${X(ih).toFixed(2)}" y1="0" y2="${H}" vector-effect="non-scaling-stroke"/>` : "");
+  }
+  // Ring aus Anteilen (unverzerrt, rechts unten)
+  function kpiRingMini(teile) {
+    const summe = teile.reduce((a, x) => a + Math.max(0, x.v), 0) || 1, R = 15, U = 2 * Math.PI * R;
+    let weg = 0;
+    return `<g transform="rotate(-90 82 22)">${teile.map(x => { const l = Math.max(0, x.v) / summe * U, c = `<circle class="eq-km-r-${x.k}" cx="82" cy="22" r="${R}" stroke-dasharray="${l.toFixed(2)} ${(U - l).toFixed(2)}" stroke-dashoffset="${(-weg).toFixed(2)}"/>`; weg += l; return c; }).join("")}</g>`;
+  }
+  // Ein Quadrat je Einheit (vermietet und Miete da, vermietet, frei)
+  function kpiKacheln(zustaende) {
+    const n = zustaende.length, spalten = Math.min(n, 8), zeilen = Math.ceil(n / spalten), g = Math.min(10, 34 / zeilen, 60 / spalten), a = g * 0.18;
+    return zustaende.map((z, i) => { const c = i % spalten, r = Math.floor(i / spalten);
+      return `<rect class="eq-km-${z}" x="${(100 - (spalten - c) * g).toFixed(2)}" y="${(40 - (zeilen - r) * g).toFixed(2)}" width="${(g - a).toFixed(2)}" height="${(g - a).toFixed(2)}" rx="1.2"/>`; }).join("");
+  }
+  // Zins und Tilgung je Jahr über die restliche Laufzeit (aus kzRaten): der Tilgungsanteil wächst
+  function kpiRatenVerlauf(kredite) {
+    const jetzt = new Date(), j0 = jetzt.getFullYear(), jahre = {};
+    kredite.filter(kr => kr.start).forEach(kr => kzRaten(kr).forEach(e => { if (e.j < j0) return; const y = jahre[e.j] = jahre[e.j] || { a: 0, b: 0 }; y.a += e.tilgung; y.b += e.zins; }));
+    const L = Object.keys(jahre).sort().map(k => jahre[k]);
+    if (L.length > 1 && L[L.length - 1].a + L[L.length - 1].b < (L[0].a + L[0].b) * 0.5) L.pop();   // angebrochenes letztes Jahr
+    return L.length > 1 ? L.slice(0, 40) : null;
+  }
+
   // Verlauf der Restschuld aller Kredite des Objekts, ein Wert je Monat (aus kzRaten)
   function objektSchuldVerlauf(kredite) {
     const L = kredite.filter(kr => kr.start).map(kr => ({ kr, r: kzRaten(kr) })).filter(x => x.r.length);
@@ -7884,39 +7930,40 @@
     const mitMini = (html, mini) => html.replace(/<\/div>\s*$/, mini + "</div>");
     const neu = (key, args, mini, gross) => karten.push({ key, html: mitMini(kpiCard(args[0], args[1], args[2], args[3], args[4], gross ? key : args[5], args[6]), mini), gross });
     const ein = m.gesamt, raten = k ? k.kreditAbtrag : 0;
-    if (k && (s.invest || kredite.length))
+    // Der Cashflow steht seit v=96 in den drei Kacheln oben auf der Objektseite
+    if (k && (s.invest || kredite.length) && s.istProjekt)
       neu("cf", ["wallet", eur(m.netto), "Netto-Cashflow / Monat", CF_HINWEIS, m.netto >= 0, "cf", "cashflow"],
         kpiMiniBox(kpiSaeulen([{ v: ein, k: "ein" }, { v: raten, k: "aus" }, { v: m.netto, k: m.netto >= 0 ? "gut" : "minus" }])), null);
     if (k && s.invest) {
       const kalt = kpiEinspielen(m.kalt * 12, k.invest), netto = kpiEinspielen(m.netto * 12, k.invest);
       neu("g-rendite", ["trend", k.bruttoRendite.toLocaleString(LOC) + " %", "Brutto­miet­rendite", "Jahreskaltmiete ÷ Investition", false, null, "rendite"],
-        kalt ? kpiMiniBox(kpiFlaeche(kalt.werte, k.invest)) : "", () => kpiGrossEinspielen("Kaltmiete", m.kalt * 12, k.invest, kalt));
+        kalt ? kpiMiniBox(kpiStufen(kalt.werte, k.invest)) : "", () => kpiGrossEinspielen("Kaltmiete", m.kalt * 12, k.invest, kalt));
       neu("g-roi", ["chart", k.cashflowRoi.toLocaleString(LOC) + " %", "Cashflow-ROI", "Netto-Cashflow im Jahr ÷ Investition", false, null, "roi"],
-        netto ? kpiMiniBox(kpiFlaeche(netto.werte, k.invest)) : "", () => kpiGrossEinspielen("Netto-Cashflow", m.netto * 12, k.invest, netto));
+        netto ? kpiMiniBox(kpiStufen(netto.werte, k.invest)) : "", () => kpiGrossEinspielen("Netto-Cashflow", m.netto * 12, k.invest, netto));
       const fk = Math.min(k.invest, kredite.reduce((a, kr) => a + (Number(kr.summe) || 0), 0)), ek = Math.max(0, k.invest - fk);
       neu("g-invest", ["coins", eur(k.invest), "Investition", "eingesetztes Kapital", false, null, "invest"],
-        kpiMiniBox(kpiTeile([{ v: ek, k: "ein" }, { v: fk, k: "aus" }])), () => kpiGrossTeile("So ist die Investition finanziert",
+        kpiMiniFest(kpiRingMini([{ v: ek, k: "ein" }, { v: fk, k: "aus" }])), () => kpiGrossTeile("So ist die Investition finanziert",
           [{ l: "Eigenkapital", v: ek, k: "ein" }, { l: "Kredite", v: fk, k: "aus" }], "Eigenkapital = Investition minus Kreditsummen."));
     }
     if (k && kredite.length) {
       let zins = 0, til = 0;
       kredite.forEach(kr => { const km = kreditMonat(kr); if (km && !km.beginnt && !km.fertig && km.betrag > 0) { zins += km.zins; til += km.tilgung; } });
       neu("g-raten", ["bank", eur(k.kreditAbtrag), "Kreditraten / Monat", "davon " + eur(finanzStand(kredite).tilgung) + " Tilgung", false, null, "tilgung"],
-        zins + til > 0 ? kpiMiniBox(kpiTeile([{ v: til, k: "ein" }, { v: zins, k: "aus" }])) : "", () => kpiGrossRaten(kredite));
+        (() => { const rv = kpiRatenVerlauf(kredite); return rv ? kpiMiniBox(kpiStapel(rv)) : zins + til > 0 ? kpiMiniBox(kpiTeile([{ v: til, k: "ein" }, { v: zins, k: "aus" }])) : ""; })(), () => kpiGrossRaten(kredite));
       const verlauf = objektSchuldVerlauf(kredite);
       neu("g-schuld", ["debt", eur(k.restschuldGesamt), "Restschuld heute", "exakt " + eur2(k.restschuldGesamt), false, null, "restschuld"],
-        verlauf ? kpiMiniBox(kpiFlaeche(verlauf.map(p => p.v))) : "", verlauf ? () => kpiGrossSchuld(verlauf) : null);
+        verlauf ? kpiMiniBox(kpiVerlauf(verlauf, kzMonNr(new Date().getFullYear(), new Date().getMonth() + 1))) : "", verlauf ? () => kpiGrossSchuld(verlauf) : null);
     }
     const einheiten = s.einheiten || [];
     const jeEinheit = einheiten.map(u => ({ l: u.wohnung || "Einheit", v: u.status === "vermietet" ? FE.unitIncome(u).gesamt * 12 : 0, frei: u.status !== "vermietet" }));
     neu("g-jahr", ["trend", eur(m.gesamt * 12), "Einnahmen / Jahr", "hochgerechnet"],
-      einheiten.length ? kpiMiniBox(kpiSaeulen(jeEinheit.map(x => ({ v: x.v, k: x.frei ? "leer" : "ein" })))) : "",
+      einheiten.length ? kpiMiniBox(kpiStapel(einheiten.map(u => { const i = FE.unitIncome(u); return u.status === "vermietet" ? { a: (i.kalt || 0) * 12, b: Math.max(0, i.gesamt - (i.kalt || 0)) * 12 } : { a: 0, b: 0 }; }))) : "",
       einheiten.length ? () => kpiGrossListe("Einnahmen je Einheit im Jahr", jeEinheit.map(x => ({ l: x.l, v: x.v, text: x.frei ? "frei" : eur(x.v) })), "Miete im Monat × 12, so wie sie heute vereinbart ist.") : null);
     // Die Einheiten-Karte füllt die Reihe auf, wenn sonst eine Lücke bliebe
     if (karten.length % 2) {
       const frei = einheiten.filter(u => u.status !== "vermietet").length;
       neu("g-einh", ["home", m.einheiten, "Einheiten", flaeche ? qm(flaeche) + " gesamt" : "noch ohne Fläche"],
-        einheiten.length ? kpiMiniBox(kpiTeile([{ v: einheiten.length - frei, k: "ein" }, { v: frei, k: "leer" }])) : "",
+        einheiten.length ? kpiMiniFest(kpiKacheln(einheiten.map(u => { const st = mietStand(u); return st === "frei" ? "leer" : st === "bestaetigt" ? "gut" : st === "offen" ? "warn" : "ein"; }))) : "",
         einheiten.length ? () => kpiGrossTeile("Vermietet und frei", [{ l: "vermietet", v: einheiten.length - frei, k: "ein", text: String(einheiten.length - frei) }, { l: "frei", v: frei, k: "leer", text: String(frei) }],
           einheiten.map(u => (u.wohnung || "Einheit") + (u.status === "vermietet" ? "" : " (frei)")).join(" · ")) : null);
     }
@@ -8367,10 +8414,10 @@
   }
 
   const OBJEKT_BAUSTEINE = {
-    kopf: objektKopf,
+    kopf: (s) => s.istProjekt ? objektKopf(s) : objektLeiste(s),   // v=96: Mietobjekt oben mit den drei Kacheln wie die Übersicht
     mieten: (s) => offeneMietenKarte([s]),
     kennzahlen: objektKennzahlen,
-    einheiten: einheitenKarte,
+    einheiten: (s) => kompaktModul(s, "einheiten", einheitenKarte(s), s.istProjekt ? null : kmpEinheiten(s)),
     zusammensetzung: zusammensetzungKarte,
     ruecklage: nkPufferKarte,
     finanzierung: (s) => kompaktModul(s, "finanzierung", finanzierungBereich(s), s.istProjekt ? null : kmpFinanzierung(s)),
@@ -8378,13 +8425,14 @@
     zeiten: (s) => { zeitenModulPruefen(s); return modulAn(s, "zeiten") ? kompaktModul(s, "zeiten", modulMitAus(zeitenKarte(s), s, "zeiten"), null, kmpZeitenFuellen(s)) : null; },
     mieterstrom: (s) => !s.istProjekt && modulAn(s, "mieterstrom") ? kompaktModul(s, "mieterstrom", mieterstromKarte(s), kmpMieterstrom(s)) : null,
     module: (s) => modulLeiste(s),
-    mietraster: (s) => eqMietrasterKarte(s),   // FABLE-D4
+    mietraster: (s) => { const k = eqMietrasterKarte(s); return k ? kompaktModul(s, "mietraster", k, null, kmpMietrasterFuellen(s)) : null; },   // FABLE-D4, kompakt v=96
+    schluessel: (s) => s.istProjekt ? null : objektSchluessel(s),
     nebenkosten: (s) => nebenkostenKarte(s),
     dokumente: (s) => dokumenteKarte(s)
   };
   // Feste Reihenfolge der Objektseite. Der Baustein „mieten" (Karte Offene Mieten) steht hier nicht:
   // Auf der Objektseite bestätigt man den Eingang direkt in der Einheitenliste.
-  const OBJEKT_REIHENFOLGE = ["kopf", "kennzahlen", "einheiten", "mietraster", "zusammensetzung", "ruecklage", "finanzierung", "handwerker", "zeiten", "mieterstrom", "nebenkosten", "dokumente", "module"];
+  const OBJEKT_REIHENFOLGE = ["schluessel", "kopf", "kennzahlen", "einheiten", "mietraster", "zusammensetzung", "ruecklage", "finanzierung", "handwerker", "zeiten", "mieterstrom", "nebenkosten", "dokumente", "module"];
 
   // Setzt eine Seite aus Bausteinen zusammen
   function objektSeite(host, s, reihenfolge) {
@@ -10004,6 +10052,27 @@
   }
 
   // ---------- D4d Mieteingänge im Jahr: Raster Einheit × Monat (lädt die Zahlungen des Jahres nach) ----------
+  // v=96: Kennzahlen des Jahres kompakt über dem Raster, Summe je Einheit als letzte Spalte (am Handy darunter).
+  // mietJahr() liefert dieselben Zahlen für die kompakte Karte.
+  async function mietJahr(s, jahr) {
+    const einheiten = (s.einheiten || []).filter(u => u._id);
+    let daten = [];
+    try { const r = await window.sb.from("mietzahlungen").select("*").in("einheit_id", einheiten.map(u => u._id)).eq("jahr", jahr); daten = (r && r.data) || []; } catch (_) {}
+    const betragVon = (z) => { const u = einheiten.find(x => x._id === z.einheit_id); return z.betrag != null ? Number(z.betrag) || 0 : (u ? FE.unitIncome(u).gesamt : 0); };
+    const eing = daten.filter(z => z.status === "eingegangen");
+    const jeU = einheiten.map(u => { const zs = eing.filter(z => z.einheit_id === u._id); return { u, n: zs.length, v: zs.reduce((a, z) => a + betragVon(z), 0) }; });
+    const jeMonat = Array.from({ length: 12 }, (_, i) => eing.filter(z => Number(z.monat) === i + 1).reduce((a, z) => a + betragVon(z), 0));
+    let raten = 0, nRaten = 0, offenR = 0, nOffenR = 0, sonder = 0;
+    const kredite = FE.creditsOf(s).filter(k => k.start);
+    kredite.forEach(k => kzRaten(k).filter(e => e.j === jahr).forEach(e => {
+      if (e.rec) { raten += Number(e.rec.betrag) || e.betrag; nRaten++; }
+      else if (e.faellig) { offenR += e.betrag; nOffenR++; }
+      e.sonderRec.forEach(z => { sonder += Number(z.betrag) || 0; });
+    }));
+    return { einheiten, daten, eing, jeU, jeMonat, summe: jeU.reduce((a, x) => a + x.v, 0), raten, nRaten, offenR, nOffenR, sonder, hatKredit: kredite.length > 0 };
+  }
+  const mjBleibt = (j) => (j.summe - j.raten < 0 ? "−" : "") + eur(Math.abs(j.summe - j.raten));
+
   function eqMietrasterKarte(s) {
     const einheiten = (s.einheiten || []).filter(u => u._id);
     if (!einheiten.length) return null;
@@ -10015,59 +10084,71 @@
     const raster = karte.querySelector("#mrRaster");
     const zeichne = async () => {
       karte.querySelector("#mrJahr").textContent = jahr;
-      let daten = [];
-      try { const r = await window.sb.from("mietzahlungen").select("*").in("einheit_id", einheiten.map(u => u._id)).eq("jahr", jahr); daten = (r && r.data) || []; } catch (_) {}
+      const j = await mietJahr(s, jahr);
       if (!raster.isConnected) return;
       // Laufender Monat ohne Eintrag = offen (wie in der Einheitenliste); frühere Monate ohne Eintrag = nicht erfasst
       const jetzt = new Date(), aktuell = jetzt.getFullYear() === jahr ? jetzt.getMonth() + 1 : (jahr < jetzt.getFullYear() ? 13 : 0);
       const abMonat = (u) => { const e = u.einzug ? new Date(u.einzug + "T12:00:00") : null; return !e || isNaN(e) ? 1 : e.getFullYear() < jahr ? 1 : e.getFullYear() > jahr ? 13 : e.getMonth() + 1; };
       const M = Array.from({ length: 12 }, (_, i) => i + 1);
-      const kopf = `<div class="eq-mr-zeile eq-mr-kopf"><span></span>${M.map(m => `<span>${new Date(jahr, m - 1, 1).toLocaleDateString(LOC, { month: "narrow" })}</span>`).join("")}</div>`;
+      const kopf = `<div class="eq-mr-zeile eq-mr-kopf"><span></span>${M.map(m => `<span>${new Date(jahr, m - 1, 1).toLocaleDateString(LOC, { month: "narrow" })}</span>`).join("")}<span class="eq-mr-s">Summe</span></div>`;
       let ein = 0, offen = 0;
-      const zeilen = einheiten.map(u => `<div class="eq-mr-zeile"><span class="eq-mr-n">${esc(u.wohnung || "Einheit")}</span>${M.map(m => {
-        const z = daten.find(d => d.einheit_id === u._id && Number(d.monat) === m);
+      const zeilen = einheiten.map((u, iu) => `<div class="eq-mr-zeile"><span class="eq-mr-n">${esc(u.wohnung || "Einheit")}</span>${M.map(m => {
+        const z = j.daten.find(d => d.einheit_id === u._id && Number(d.monat) === m);
         const st = z ? (z.status === "eingegangen" ? "ein" : "offen")
           : u.status !== "vermietet" || m < abMonat(u) || m > aktuell ? "nichts"
           : m === aktuell ? "offen" : "leer";
         if (st === "ein") ein++; if (st === "offen") offen++;
         return `<span class="eq-mr-z ${st}" title="${esc((u.wohnung || "") + " · " + new Date(jahr, m - 1, 1).toLocaleDateString(LOC, { month: "long" }))}">${st === "ein" ? "✓" : st === "offen" ? "○" : st === "leer" ? "–" : ""}</span>`;
-      }).join("")}</div>`).join("");
-      // v=95 A5: Kennzahlen des Jahres – eingenommen gesamt und je Einheit, dagegen die gezahlten Kreditraten
-      const betragVon = (z) => { const u = einheiten.find(x => x._id === z.einheit_id); return z.betrag != null ? Number(z.betrag) || 0 : (u ? FE.unitIncome(u).gesamt : 0); };
-      const eing = daten.filter(z => z.status === "eingegangen");
-      const jeU = einheiten.map(u => { const zs = eing.filter(z => z.einheit_id === u._id); return { u, n: zs.length, v: zs.reduce((a, z) => a + betragVon(z), 0) }; });
-      const summe = jeU.reduce((a, x) => a + x.v, 0);
-      let raten = 0, nRaten = 0, offenR = 0, nOffenR = 0, sonder = 0;
-      FE.creditsOf(s).filter(k => k.start).forEach(k => kzRaten(k).filter(e => e.j === jahr).forEach(e => {
-        if (e.rec) { raten += Number(e.rec.betrag) || e.betrag; nRaten++; }
-        else if (e.faellig) { offenR += e.betrag; nOffenR++; }
-        e.sonderRec.forEach(z => { sonder += Number(z.betrag) || 0; });
-      }));
-      const mx = Math.max(summe, raten + offenR, 1), mxU = Math.max(...jeU.map(x => x.v), 1);
-      const bal = (l, v, k, txt) => `<div class="eq-mc-b"><span class="eq-mc-bl">${esc(l)}</span><span class="eq-mc-bs"><i class="${k}" style="width:${Math.max(v > 0 ? 2 : 0, v / mx * 100).toFixed(1)}%"></i></span><b class="eq-mc-bw">${esc(txt)}</b></div>`;
-      const hatKredit = FE.creditsOf(s).some(k => k.start);
+      }).join("")}<b class="eq-mr-s">${esc(eur(j.jeU[iu].v))}</b></div>`).join("");
+      const mx = Math.max(j.summe, j.raten + j.offenR, 1);
       const kennzahlen = `<div class="eq-mr-kz">
-        <div class="eq-werte">
-          ${wert("Eingenommen " + jahr, eur(summe), mehrzahl(eing.length, "Miete", "Mieten") + " bestätigt")}
-          ${hatKredit ? wert("Kreditraten " + jahr, eur(raten), mehrzahl(nRaten, "Rate", "Raten") + " bestätigt" + (nOffenR ? " · " + nOffenR + " offen" : "")) : ""}
-          ${hatKredit ? wert("Bleibt nach Raten", (summe - raten < 0 ? "−" : "") + eur(Math.abs(summe - raten)), "ohne laufende Kosten") : ""}
+        <div class="eq-mr-kw">
+          <div><span>Eingenommen</span><b>${esc(eur(j.summe))}</b><small>${esc(mehrzahl(j.eing.length, "Miete", "Mieten") + " bestätigt")}</small></div>
+          ${j.hatKredit ? `<div><span>Kreditraten</span><b>${esc(eur(j.raten))}</b><small>${esc(mehrzahl(j.nRaten, "Rate", "Raten") + " bestätigt" + (j.nOffenR ? " · " + j.nOffenR + " offen" : ""))}</small></div>
+          <div><span>Bleibt nach Raten</span><b>${esc(mjBleibt(j))}</b><small>ohne laufende Kosten</small></div>` : ""}
         </div>
-        ${hatKredit ? `<div class="eq-mr-vs" role="img" aria-label="Eingenommen ${esc(eur(summe))}, Kreditraten ${esc(eur(raten))}">
-          ${bal("Mieten", summe, "ein", "+" + eur(summe))}${bal("Raten", raten, "aus", "−" + eur(raten))}${nOffenR ? bal("noch offen", offenR, "eq-mr-offen", eur(offenR)) : ""}
-        </div>` : ""}
-        ${sonder > 0 ? `<div class="note" style="margin-top:6px">Dazu Sonderzahlungen an die Bank: ${esc(eur(sonder))}.</div>` : ""}
-        <div class="card-t eq-zwischen" style="margin-top:14px">Je Einheit</div>
-        <div class="eq-mr-je">${jeU.map(x => `<div class="eq-mc-b"><span class="eq-mc-bl">${esc(x.u.wohnung || "Einheit")}</span>
-          <span class="eq-mc-bs"><i class="ein" style="width:${Math.max(x.v > 0 ? 2 : 0, x.v / mxU * 100).toFixed(1)}%"></i></span>
-          <b class="eq-mc-bw">${esc(eur(x.v))}<small>${x.n ? esc(mehrzahl(x.n, "Monat", "Monate")) : "nichts bestätigt"}</small></b></div>`).join("")}</div>
+        ${j.hatKredit ? `<div class="eq-mr-vs" role="img" aria-label="Eingenommen ${esc(eur(j.summe))}, Kreditraten ${esc(eur(j.raten))}">
+          <i class="ein" style="width:${(j.summe / mx * 100).toFixed(1)}%"></i>
+          <span class="eq-mr-vs2"><i class="aus" style="width:${(j.raten / mx * 100).toFixed(1)}%"></i>${j.nOffenR ? `<i class="eq-mr-offen" style="width:${(j.offenR / mx * 100).toFixed(1)}%"></i>` : ""}</span>
+        </div>
+        <div class="eq-mr-vsl"><span><i class="ein"></i>Mieten</span><span><i class="aus"></i>Raten</span>${j.nOffenR ? `<span><i class="eq-mr-offen"></i>noch offen ${esc(eur(j.offenR))}</span>` : ""}${j.sonder > 0 ? `<span>Sonderzahlungen ${esc(eur(j.sonder))}</span>` : ""}</div>` : ""}
       </div>`;
-      raster.innerHTML = kennzahlen + kopf + zeilen + `<div class="eq-mr-legende"><span><i class="eq-mr-z ein">✓</i>eingegangen</span><span><i class="eq-mr-z offen">○</i>offen</span><span><i class="eq-mr-z leer">–</i>nicht erfasst</span></div>
-        <div class="note" style="margin-top:10px">${ein} eingegangen, ${offen} offen. Bestätigt wird am Zahltag unter „Mieteingang“.</div>`;
+      raster.innerHTML = kennzahlen + kopf + zeilen + `<div class="eq-mr-je">${j.jeU.map(x => `<span><b>${esc(x.u.wohnung || "Einheit")}</b> ${esc(eur(x.v))}</span>`).join("")}</div>
+        <div class="eq-mr-legende"><span><i class="eq-mr-z ein">✓</i>eingegangen</span><span><i class="eq-mr-z offen">○</i>offen</span><span><i class="eq-mr-z leer">–</i>nicht erfasst</span><span>${ein} eingegangen, ${offen} offen</span></div>`;
     };
     karte.querySelector("#mrPrev").onclick = () => { jahr--; zeichne(); };
     karte.querySelector("#mrNext").onclick = () => { jahr++; zeichne(); };
     zeichne();
     return karte;
+  }
+
+  // Kompakte Karten (v=96) für Einheiten und Mieteingänge – wie Finanzierung, Handwerker, Zeiterfassung, Strom
+  function kmpEinheiten(s) {
+    const einheiten = s.einheiten || [];
+    if (!einheiten.length) return null;
+    const m = FE.streamMonthly(s);
+    const frei = einheiten.filter(u => u.status !== "vermietet").length, verm = einheiten.length - frei;
+    const st = einheiten.map(u => mietStand(u)), offen = st.filter(x => x === "offen").length, da = st.filter(x => x === "bestaetigt").length;
+    const fehlt = einheiten.filter(u => einheitFehlt(u).length).length;
+    return { titel: "Einheiten", unter: mehrzahl(einheiten.length, "Einheit", "Einheiten") + " · " + monatsName(),
+      zustand: offen ? { t: mehrzahl(offen, "Miete", "Mieten") + " offen – antippen zum Bestätigen", k: "achtung" } : fehlt ? { t: (fehlt === 1 ? "Bei einer Einheit fehlen" : "Bei " + fehlt + " Einheiten fehlen") + " Angaben", k: "achtung" } : null,
+      werte: [["Vermietet", esc(verm + " von " + einheiten.length), frei ? mehrzahl(frei, "Einheit", "Einheiten") + " frei" : "kein Leerstand"],
+        ["Miete im Monat", esc(eur(m.gesamt)), s.nkAlsPuffer ? "ohne Nebenkosten" : "warm"],
+        ["Mieteingang " + monatsName(), esc(da + " von " + verm), offen ? offen + " offen" : "eingegangen"]],
+      grafik: kmpTeile([{ l: "eingegangen", v: da, k: "a" }, { l: "offen oder später", v: verm - da, k: "b" }, { l: "frei", v: frei, k: "c" }].filter(x => x.v > 0), "Einheiten: " + da + " Mieten eingegangen, " + (verm - da) + " offen oder später, " + frei + " frei") };
+  }
+  function kmpMietrasterFuellen(s) {
+    return (karte, setze) => {
+      const jahr = new Date().getFullYear();
+      mietJahr(s, jahr).then(j => {
+        if (!karte.isConnected) return;
+        const mon = new Date().getMonth();
+        setze({ titel: "Mieteingänge " + jahr, unter: "eingenommen und gezahlte Raten",
+          werte: [["Eingenommen", esc(eur(j.summe)), mehrzahl(j.eing.length, "Miete", "Mieten") + " bestätigt"]].concat(j.hatKredit ? [
+            ["Kreditraten", esc(eur(j.raten)), mehrzahl(j.nRaten, "Rate", "Raten") + " bestätigt"], ["Bleibt nach Raten", esc(mjBleibt(j)), "ohne laufende Kosten"]] : []),
+          grafik: kmpSaeulen(j.jeMonat, ["Jan", "Dez"], "Eingenommene Mieten je Monat " + jahr, mon) });
+      });
+    };
   }
 
   // ---------- D5 Test → Abo: ruhiger Chip im Kopf ab 7 Tagen vor Ende, „Was du aufgebaut hast“ ----------
@@ -12109,7 +12190,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=95";
+      sc.src = "./pdf-lib.min.js?v=96";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);

@@ -3104,17 +3104,60 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 /* v=95 A4: fehlende Angaben einer Einheit */
 #app .eq-fehlt{display:block;font-size:var(--eq-t-1);color:var(--warn);margin-top:2px}
 #app .eq-fehlt::before{content:"! ";font-weight:700}
-/* v=95 A5: Kennzahlen über dem Mietraster */
-#app .eq-mr-kz{margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--stroke)}
-#app .eq-mr-vs,#app .eq-mr-je{display:grid;gap:8px;margin-top:12px}
-#app .eq-mr-kz .eq-mc-b{display:grid;grid-template-columns:88px minmax(0,1fr) 112px;gap:10px;align-items:center;font-size:var(--eq-t-2)}
-#app .eq-mr-kz .eq-mc-bs{height:10px;border-radius:99px;background:var(--surface-2);overflow:hidden}
-#app .eq-mr-kz .eq-mc-bs i{display:block;height:100%;border-radius:99px}
-#app .eq-mr-kz .eq-mc-bs i.ein{background:var(--mint)}
-#app .eq-mr-kz .eq-mc-bs i.aus{background:var(--eq-reihe-2)}
-#app .eq-mr-kz .eq-mc-bs i.eq-mr-offen{background:repeating-linear-gradient(45deg,var(--warn) 0 4px,transparent 4px 7px)}
-#app .eq-mr-kz .eq-mc-bw{font-variant-numeric:tabular-nums;text-align:right;display:flex;flex-direction:column;align-items:flex-end}
-#app .eq-mr-kz .eq-mc-bw small{font-size:var(--eq-t-1);color:var(--soft);font-weight:400}
+/* v=96: Farbwahl mit drei Punkten direkt in der Vorschau (Weiß, Anthrazit) */
+.eq-schemata.eq-schemata2{grid-template-columns:repeat(6,minmax(0,1fr))}
+.eq-schemata.eq-schemata2>.eq-schema-w{grid-column:span 2;position:relative}
+.eq-schemata.eq-schemata2>.eq-schema-w.eq-mit-punkten{grid-column:span 3}
+.eq-mit-punkten .eq-schema-bild{height:78px}
+.eq-mit-punkten .eq-schema-bild b.ak{display:none}
+.eq-punkte-r{position:absolute;left:50%;transform:translateX(-50%);top:var(--eq-punkte-top,38px);display:flex;gap:0}
+.eq-punkt-k{width:44px;height:44px;padding:0;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;border-radius:50%}
+.eq-punkt-k i{display:block;width:20px;height:20px;border-radius:50%;border:1px solid rgba(128,128,128,.45)}
+.eq-punkt-k[data-basis="hell"].an i{box-shadow:0 0 0 2px #FFFFFF,0 0 0 4px #12161C}
+.eq-punkt-k[data-basis="graphit"].an i{box-shadow:0 0 0 2px #1F2228,0 0 0 4px #ECEFF3}
+.eq-punkt-k:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+/* v=96: drei Kacheln auch auf der Objektseite; kompakte Einheiten */
+@media (min-width:900px){#app .eq-key3.eq-key2{grid-template-columns:1.25fr 1fr}}
+#app .eq-kmp-tl-f i.a,#app .eq-kmp-tl-l i.a{background:var(--mint)}
+#app .eq-kmp-tl-f i.b,#app .eq-kmp-tl-l i.b{background:var(--eq-reihe-2)}
+#app .eq-kmp-tl-f i.c,#app .eq-kmp-tl-l i.c{background:repeating-linear-gradient(45deg,var(--soft) 0 3px,transparent 3px 6px)}
+/* v=96: Mieteingänge kompakter */
+#app .eq-mr-kz{margin-bottom:12px;padding-bottom:12px}
+#app .eq-mr-kw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px}
+#app .eq-mr-kw>div{display:flex;flex-direction:column;min-width:0}
+#app .eq-mr-kw span{font-size:var(--eq-t-1);color:var(--soft)}
+#app .eq-mr-kw b{font-size:var(--eq-t-5);font-variant-numeric:tabular-nums}
+#app .eq-mr-kw small{font-size:var(--eq-t-1);color:var(--soft)}
+#app .eq-mr-vs{display:grid;gap:3px;margin-top:10px}
+#app .eq-mr-vs>i,#app .eq-mr-vs2>i{display:block;height:8px;border-radius:99px}
+#app .eq-mr-vs2{display:flex;gap:2px}
+#app .eq-mr-vs i.ein,#app .eq-mr-vsl i.ein{background:var(--mint)}
+#app .eq-mr-vs i.aus,#app .eq-mr-vsl i.aus{background:var(--eq-reihe-2)}
+#app .eq-mr-vs i.eq-mr-offen,#app .eq-mr-vsl i.eq-mr-offen{background:repeating-linear-gradient(45deg,var(--warn) 0 3px,transparent 3px 6px)}
+#app .eq-mr-vsl{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:var(--eq-t-1);color:var(--soft)}
+#app .eq-mr-vsl i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#app .eq-mr-zeile{grid-template-columns:minmax(52px,1.6fr) repeat(12,minmax(0,1fr)) 0}
+#app .eq-mr-s{display:none}
+#app .eq-mr-je{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:var(--eq-t-1);color:var(--soft);font-variant-numeric:tabular-nums}
+#app .eq-mr-je b{color:var(--text);font-weight:600}
+@media (min-width:600px){
+  #app .eq-mr-zeile{grid-template-columns:minmax(52px,1.4fr) repeat(12,minmax(0,1fr)) minmax(76px,1.4fr)}
+  #app .eq-mr-s{display:block;text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+  #app .eq-mr-kopf .eq-mr-s{font-weight:600;color:var(--softer)}
+  #app .eq-mr-je{display:none}
+}
+@media (max-width:599px){#app .eq-mr-kw b{font-size:var(--eq-t-3)}}
+/* v=96: detailreichere Minigrafiken der Objekt-Kennzahlen */
+#app .eq-kpi-mini{opacity:.24}
+#app .eq-kpi-mini .eq-km-f2{fill:color-mix(in srgb,var(--mint) 85%,transparent)}
+#app .eq-kpi-mini .eq-km-g{stroke:var(--soft);stroke-width:1;opacity:.5}
+#app .eq-kpi-mini .eq-km-heute{stroke:var(--text);stroke-width:1.5;stroke-dasharray:2 2}
+#app .eq-kpi-mini .eq-km-warn{fill:var(--warn)}
+#app .eq-kpi-mini-fest{height:62%;opacity:.3}
+#app .eq-kpi-mini circle{fill:none;stroke-width:7}
+#app .eq-kpi-mini .eq-km-r-ein{stroke:var(--mint)}
+#app .eq-kpi-mini .eq-km-r-aus{stroke:var(--eq-reihe-2)}
+#app .eq-obj-leiste{display:flex;justify-content:flex-end;margin-top:-4px}
 /* ---------- 6. Raster für große Bildschirme (v=87) ----------
    iPad quer, MacBook, großer Monitor: Die Seite ist ein Raster aus 12 Spalten.
    Breite Bausteine (Hauptkarte, Wasserfall, Vermögen, Tabellen, Kredite) bleiben
@@ -4099,10 +4142,10 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./data-loader.js?v=95"></script>
-<script src="./data-save.js?v=95"></script>
-<script src="./finance-engine.js?v=95"></script>
-<script src="./app.js?v=95"></script>
+<script src="./data-loader.js?v=96"></script>
+<script src="./data-save.js?v=96"></script>
+<script src="./finance-engine.js?v=96"></script>
+<script src="./app.js?v=96"></script>
 
 <script>
 /* =====================================================================
