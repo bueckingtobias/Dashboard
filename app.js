@@ -1656,7 +1656,7 @@
   // aufFertig(antworten) wird am Ende aufgerufen.
   function openAssistent(titel, schritte, aufFertig, opt) {
     opt = opt || {};
-    const antworten = {};
+    const antworten = Object.assign({}, opt.antworten || {});
     let idx = 0;
     const sheet = openSheet(titel, "", `<div id="asBody"></div>`);
     const bodyEl = sheet.querySelector("#asBody");
@@ -1745,6 +1745,11 @@
             const m = bodyEl.querySelector("#asMsg");
             m.textContent = "Bitte ausfüllen, um fortzufahren."; m.className = "ef-msg bad";
             return;
+          }
+          if (f.pruefe) {   // v=99: Prüfung je Schritt (z. B. Rate deckt die Zinsen)
+            const a2 = { ...antworten }; eingaben.forEach((n, i) => { a2[n.dataset.as] = werte[i]; });
+            const fehler = f.pruefe(a2);
+            if (fehler) { const m = bodyEl.querySelector("#asMsg"); if (m) { m.textContent = fehler; m.className = "ef-msg bad"; } return; }
           }
           eingaben.forEach((n, i) => { antworten[n.dataset.as] = werte[i]; });
           weiter();
@@ -1915,11 +1920,11 @@
       { id: "modus", vorab: true, frage: "Wie möchtest du das Projekt anlegen?",
         hinweis: "Beide Wege führen zum selben Projekt. Was du jetzt weglässt, trägst du später auf der Projektseite nach.",
         optionen: (a) => san(a) ? [
-          { v: "schnell", t: "Schnell", d: "7 Fragen: Name, Ort, Sanierungskosten, Wohnungen, Miete und Finanzierung. Für alles andere gelten Annahmen." },
-          { v: "voll", t: "Ausführlich", d: "Ab 17 Fragen: dazu weitere Kosten, jede Wohnung einzeln, Lage, Vergleichsmiete, Zinsbindung und laufende Kosten." }]
+          { v: "schnell", t: "Schnell", d: "8 Fragen: Name, Ort, Sanierungskosten, Wohnungen, Miete, Finanzierung und Bezugstermin. Für alles andere gelten Annahmen." },
+          { v: "voll", t: "Ausführlich", d: "Ab 18 Fragen: dazu weitere Kosten, jede Wohnung einzeln, Lage, Vergleichsmiete, Zinsbindung und laufende Kosten." }]
         : [
-          { v: "schnell", t: "Schnell", d: "7 Fragen: Name, Ort, Kaufpreis, Wohnungen, Miete und Finanzierung. Für alles andere gelten Annahmen." },
-          { v: "voll", t: "Ausführlich", d: "Ab 21 Fragen: dazu Kaufnebenkosten, jede Wohnung einzeln, Lage, Vergleichsmiete, Zinsbindung und laufende Kosten." }] },
+          { v: "schnell", t: "Schnell", d: "8 Fragen: Name, Ort, Kaufpreis, Wohnungen, Miete, Finanzierung und Bezugstermin. Für alles andere gelten Annahmen." },
+          { v: "voll", t: "Ausführlich", d: "Ab 22 Fragen: dazu Kaufnebenkosten, jede Wohnung einzeln, Lage, Vergleichsmiete, Zinsbindung und laufende Kosten." }] },
       // ----- Das Objekt -----
       { id: "name", schnell: true, kapitel: K.o, frage: "Wie soll das Projekt heißen?",
         hinweis: (a) => san(a) ? "Zum Beispiel die Adresse des Hauses." : "Zum Beispiel die Adresse aus dem Inserat.",
@@ -2059,19 +2064,34 @@
       { schnell: true, kapitel: K.f, frage: "Zu welchen Bedingungen finanzierst du?",
         hinweis: (a) => istUS()
           ? "Du finanzierst " + eur(darlehenAus(a)) + ". Vorbelegt ist eine Festzins-Hypothek über " + US_VORGABE.laufzeit + " Jahre mit " + prozent(US_VORGABE.zins, 1) + " Zins (Durchschnitt laut Freddie Mac, Stand 8.10.2026) – nimm die Zahlen deiner Bank. Statt der Tilgung kannst du auch die Rate eintragen."
-          : "Du finanzierst " + eur(darlehenAus(a)) + ". 3,5 % Zins und 2 % Tilgung sind Beispielwerte – nimm die Zahlen deiner Bank. Statt der Tilgung kannst du auch die Rate eintragen.",
+          : "Du finanzierst " + eur(darlehenAus(a)) + ". Trag den Sollzins und die Rate im Monat aus dem Angebot deiner Bank ein. Vorbelegt sind 3,5 % Zins und eine Rate mit 2 % Tilgung – Beispielwerte. Statt der Rate kannst du auch die Tilgung in % eintragen.",
         felder: [
           { id: "zins", label: "Sollzins im Jahr", typ: "number", einheit: "%", vorgabe: istUS() ? US_VORGABE.zins : 3.5 },
           { id: "tilgung", label: "Anfangstilgung im Jahr", typ: "number", einheit: "%", vorgabe: istUS() ? tilgungFuer(US_VORGABE.zins, US_VORGABE.laufzeit) : 2,
             wahl: { id: "rate", label: "Rate im Monat", typ: "number", einheit: "€", platzhalter: "z. B. 1050", knoepfe: ["Tilgung in %", "Rate im Monat"],
+              vorgabe: (a) => { const d = darlehenAus(a), zs = asZahl(a.zins); return d > 0 ? String(rund2(d * ((zs != null ? zs : 3.5) + 2) / 1200)) : ""; },
               zuRate: (a) => darlehenAus(a) * ((asZahl(a.zins) || 0) + (asZahl(a.tilgung) || 0)) / 1200,
               zuProzent: (a) => darlehenAus(a) > 0 ? (asZahl(a.rate) || 0) * 1200 / darlehenAus(a) - (asZahl(a.zins) || 0) : 0 } }
         ],
+        pruefe: (a) => {   // v=99: Die Rate muss die Zinsen decken; sehr lange Laufzeiten fallen auf
+          const r = rateAus(a), d = darlehenAus(a), zs = asZahl(a.zins);
+          if (zs != null && (zs < 0 || zs > 20)) return "Der Zinssatz wirkt ungewöhnlich. Bitte prüf ihn (zwischen 0 und 20 %).";
+          if (!(r > 0) || !(d > 0) || zs == null) return "";
+          if (r <= d * zs / 1200 + 0.005) return "Die Rate deckt nicht einmal die Zinsen (" + eur2(d * zs / 1200) + " im Monat). So wird der Kredit nie kleiner – trag eine höhere Rate ein.";
+          return "";
+        },
         live: (a) => { const r = rateAus(a); if (!(r > 0)) return "";
+          const d = darlehenAus(a), zs = asZahl(a.zins) || 0, til = d > 0 ? r * 1200 / d - zs : 0;
+          if (d > 0 && r <= d * zs / 1200) return "Achtung: Die Rate deckt die Zinsen von " + eur2(d * zs / 1200) + " nicht.";
+          const lz = (() => { let rest = d, n = 0; const i = zs / 1200; while (rest > 0.5 && n < 1200) { rest = rest * (1 + i) - r; n++; } return n < 1200 ? n : null; })();
+          if (a["wahl:tilgung"] === "1") return "Das entspricht " + prozent2(til) + " Anfangstilgung" + (lz ? " – schuldenfrei nach etwa " + rcDauer(lz) + "." : ".") + (til < 1 ? " Unter 1 % Tilgung dauert die Rückzahlung sehr lange." : "");
           return a["wahl:tilgung"] === "1"
             ? "Das entspricht " + prozent2(r * 1200 / darlehenAus(a) - (asZahl(a.zins) || 0)) + " Anfangstilgung."
             : "Deine Rate: " + eur2(r) + " im Monat."; },
         ueberspringbar: true, wenn: hatDarlehen },
+      { id: "bezugsfertig", schnell: true, kapitel: K.f, frage: "Wann soll das Objekt bezugsfertig sein?",
+        hinweis: "Daraus macht ESTRIQ einen Zeitplan: Planung ab heute, dann Finanzierung, Kauf, Sanierung und Vermietung. Du kannst ihn auf der Projektseite verschieben.",
+        typ: "date", ueberspringbar: true },
       { id: "zinsbindung", kapitel: K.f, frage: "Wie lange ist der Zins fest?",
         hinweis: istUS() ? "Bei einer Festzins-Hypothek über 30 Jahre ist der Zins die ganze Laufzeit fest. Bei variablen Krediten (ARM) steht die Zeit bis zur ersten Anpassung im Angebot."
           : "Die Zinsbindung steht im Angebot der Bank. Danach brauchst du eine Anschlussfinanzierung – zum Zins, der dann gilt.",
@@ -2118,7 +2138,7 @@
     openAssistent("Projekt anlegen", schritte, async (a) => {
       const name = (a.name || "").trim() || "Projekt";
       const heute = new Date().toISOString();
-      const plan = { ...planAus(a), angelegt_am: heute, geaendert_am: heute };
+      const plan = { ...planAus(a), angelegt_am: heute, geaendert_am: heute, bezugsfertig: a.bezugsfertig || null };
       const INV = investAus(a);
       // Reihenfolge: Objekt, dann Einheit, dann Kredit. Scheitert ein späterer Schritt, bleibt das Projekt bestehen.
       const neu = await projektAnlegen({
@@ -2152,7 +2172,7 @@
         ? "Projekt angelegt. Nicht gespeichert: " + fehlt.join(" und ") + ". Trag das bitte auf der Projektseite nach."
         : "Projekt angelegt. Oben steht das Urteil, darunter die Bewertung im Einzelnen.");
       if (imEinstieg) setTimeout(() => onboardingWeiter(), 300);
-    }, { abkuerzung: (a) => a.modus === "schnell" ? "" : "Rest überspringen und anlegen" });
+    }, { abkuerzung: (a) => a.modus === "schnell" ? "" : "Rest überspringen und anlegen", antworten: { "wahl:tilgung": "1" } });
   }
 
   // Geführtes Anlegen eines Mietobjekts
@@ -4978,7 +4998,8 @@
         // Laufzeit bis vollständige Tilgung
         let rest = w.summe, monate = 0;
         const zM = w.zins / 100 / 12;
-        while (rest > 0 && monate < 1200) { rest = rest + rest * zM - rate; monate++; }
+        const jz = [], jt = [], jx = [], j0 = new Date().getFullYear();
+        while (rest > 0 && monate < 1200) { const z1 = rest * zM, t1 = Math.min(rate - z1, rest); if (monate % 12 === 0) { jz.push(0); jt.push(0); jx.push(j0 + monate / 12); } jz[jz.length - 1] += z1; jt[jt.length - 1] += Math.max(0, t1); rest = rest + z1 - rate; monate++; }
         const jahre = Math.floor(monate / 12), restM = monate % 12;
         return {
           zeilen: [
@@ -4988,6 +5009,7 @@
             { l: "Schuldenfrei nach", v: jahre + (jahre === 1 ? " Jahr " : " Jahren ") + restM + (restM === 1 ? " Monat" : " Monaten"), gross: true },
             { l: "Zinskosten gesamt", v: eur(Math.max(0, rate * monate - w.summe)) }
           ],
+          jahre: jx.length > 1 && jx.length <= 50 && monate < 1200 ? { x: jx, a: { l: "Tilgung", werte: jt }, b: { l: "Zinsen", werte: jz } } : null,
           verhaeltnis: { zins: rate ? zinsM / rate * 100 : 0, tilgung: rate ? tilgM / rate * 100 : 0 },
           fazit: "Eine höhere Anfangstilgung verkürzt die Laufzeit stark und spart Zinsen — kostet aber monatlich mehr."
         };
@@ -5005,8 +5027,8 @@
       rechne: (w) => {
         const m = w.zins / 100 / 12;
         let kap = w.start;
-        const verlauf = [kap];
-        for (let i = 0; i < w.jahre * 12; i++) { kap = kap * (1 + m) + w.sparrate; if ((i + 1) % 12 === 0) verlauf.push(kap); }
+        const verlauf = [kap], einz = [], zinsen = [], xs = [], j0 = new Date().getFullYear();
+        for (let i = 0; i < w.jahre * 12; i++) { kap = kap * (1 + m) + w.sparrate; if ((i + 1) % 12 === 0) { verlauf.push(kap); const e = w.start + w.sparrate * (i + 1); einz.push(e); zinsen.push(Math.max(0, kap - e)); xs.push(j0 + (i + 1) / 12); } }
         const eingezahlt = w.start + w.sparrate * 12 * w.jahre;
         return {
           zeilen: [
@@ -5014,7 +5036,8 @@
             { l: "davon eingezahlt", v: eur(eingezahlt) },
             { l: "davon Zinsertrag", v: eur(Math.max(0, kap - eingezahlt)), gross: true }
           ],
-          verlauf: verlauf,
+          jahre: xs.length > 1 && xs.length <= 60 ? { x: xs, a: { l: "Eingezahlt", werte: einz }, b: { l: "Zinsen", werte: zinsen } } : null,
+          verlauf: xs.length > 60 ? verlauf : null,
           fazit: "Der Zinsertrag wächst nicht gleichmäßig, sondern beschleunigt sich. Die letzten Jahre bringen am meisten."
         };
       }
@@ -5883,10 +5906,12 @@
     betrieb: ["mieterhoehung", "instandhaltung", "leerstand", "modernisierung", "index", "vorauszahlung", "kaution"],
     vermoegen: ["zinseszins", "opportunitaet", "tilgen-anlegen", "exit"]
   };
+  // v=99: seltene Rechner stehen nicht mehr in den Listen, die Suche findet sie weiter
+  const RECHNER_SELTEN = ["kauffaktor", "grenze15", "instandhaltung", "leerstand", "vorauszahlung", "kaution", "opportunitaet", "exit"];
   function rechnerVon(kat) {
     const folge = RECHNER_FOLGE[kat] || [];
     const platz = (r) => { const i = folge.indexOf(r.id); return i < 0 ? 99 : i; };
-    return RECHNER.filter(r => r.kat === kat).sort((a, b) => platz(a) - platz(b));
+    return RECHNER.filter(r => r.kat === kat && !RECHNER_SELTEN.includes(r.id)).sort((a, b) => platz(a) - platz(b));
   }
   const rechnerZeile = (r) => {
     const z = ZIELE[r.id];
@@ -6194,7 +6219,8 @@
   // Grafik + Zahlen + Fazit eines Rechenergebnisses
   function ergebnisHtml(e) {
     let extra = "";
-    if (e.verhaeltnis) extra = `
+    if (e.jahre) extra = rcJahre(e.jahre);
+    else if (e.verhaeltnis) extra = `
       <div class="rc-vh"><i class="z" style="width:${e.verhaeltnis.zins.toFixed(1)}%"></i><i class="t" style="width:${e.verhaeltnis.tilgung.toFixed(1)}%"></i></div>
       <div class="rc-leg"><b class="z"></b>Zinsanteil <b class="t"></b>Tilgungsanteil</div>`;
     else if (e.balken != null) extra = `
@@ -12362,7 +12388,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=98";
+      sc.src = "./pdf-lib.min.js?v=99";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13163,7 +13189,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "98";
+  const OCR_V = "99";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
@@ -14641,7 +14667,7 @@
     $("#pageTitle").textContent = p.name;
     $("#pageSub").textContent = [p.ort || bundeslandName(z.plan.bundesland) || "", z.bestand ? "Sanierung im eigenen Objekt" : ""].filter(Boolean).join(" · ");
     const teile = [
-      projektKopf(p, z), projektUrteilKarte(p, z), projektKennzahlen(p, z), bewertungKarte(p, z), z.bestand ? investitionKarte(p, z) : kaufKarte(p, z),
+      projektKopf(p, z), projektKurzKarte(p, z), zeitplanKarte(p, z), projektUrteilKarte(p, z), projektKennzahlen(p, z), bewertungKarte(p, z), z.bestand ? investitionKarte(p, z) : kaufKarte(p, z),
       einheitenKarte(p), lageKarte(p, z), finanzierungBereich(p), kostenKarte(p, z),
       (hatModul() || z.plan.sanierung_auto) ? sanierungSchalter(p, z) : null, gewerkeKarte(p),
       istUS() ? null : nebenkostenKarte(p), stresstestKarte(p, z), prueflisteKarte(p), notizKarte(p, z)
@@ -14650,6 +14676,217 @@
     // Die gespeicherte Gesamtinvestition folgt der Rechnung (etwa nach einem neuen Angebot)
     investAbgleichen(p);
   }
+
+  /* ================= PROJEKT: KURZÜBERSICHT UND ZEITPLAN (v=99) ================= */
+  // Zeitplan in den Planungsdaten (objekte.projekt.zeitplan = { phasen: [{ id, name, von, bis }], bezugsfertig, auto }).
+  // Ohne gespeicherten Plan schlägt ESTRIQ einen vor: Planung ab dem Tag der Anlage, dann Finanzierung, Kauf (nicht im
+  // eigenen Objekt), Sanierung (Dauer nach Budget) und Vermietung bis kurz nach „bezugsfertig“. Phasen dürfen sich überlappen.
+  const ZP_TAG = 86400000;
+  const zpIso = (t) => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const zpT = (iso) => { const s = String(iso || "").slice(0, 10).split("-").map(Number); return new Date(s[0], (s[1] || 1) - 1, s[2] || 1).getTime(); };
+  const zpPlus = (iso, tage) => zpIso(zpT(iso) + Math.round(tage) * ZP_TAG + 2 * 3600000);
+  const zpTage = (a, b) => Math.round((zpT(b) - zpT(a)) / ZP_TAG);
+  function zeitplanVorschlag(p, z, bezugsfertig) {
+    const plan = z.plan || {};
+    const start = String(plan.angelegt_am || plan.geaendert_am || zpIso(Date.now())).slice(0, 10);
+    const sanMonate = Math.max(1, Math.min(12, Math.round((z.SAN || 0) / 20000) || (z.SAN > 0 ? 1 : 0)));
+    const ph = [];
+    ph.push({ id: "planung", name: "Planung", von: start, bis: zpPlus(start, 42) });
+    ph.push({ id: "finanzierung", name: "Finanzierung", von: zpPlus(start, 14), bis: zpPlus(start, 70) });
+    let ab = zpPlus(start, 70);
+    if (!z.bestand) { ph.push({ id: "kauf", name: "Kauf und Übergabe", von: zpPlus(start, 42), bis: zpPlus(start, 105) }); ab = zpPlus(start, 105); }
+    if (sanMonate) { ph.push({ id: "sanierung", name: "Sanierung", von: ab, bis: zpPlus(ab, sanMonate * 30) }); ab = zpPlus(ab, sanMonate * 30); }
+    let fertig = bezugsfertig || ab;
+    if (bezugsfertig) {   // gewünschter Termin: Sanierung endet dort, alles davor rückt mit
+      const vers = zpTage(ab, bezugsfertig);
+      ph.forEach(x => { if (x.id === "sanierung") { x.bis = bezugsfertig; if (zpT(x.von) >= zpT(x.bis)) x.von = zpPlus(x.bis, -30); } });
+      if (!sanMonate && vers < 0) ph.forEach(x => { if (zpT(x.bis) > zpT(bezugsfertig)) x.bis = bezugsfertig; });
+    }
+    ph.push({ id: "vermietung", name: "Vermietung", von: zpPlus(fertig, -42), bis: zpPlus(fertig, 14) });
+    return { phasen: ph, bezugsfertig: fertig, auto: true };
+  }
+  function zeitplanVon(p, z) {
+    const zp = z.plan && z.plan.zeitplan;
+    if (zp && Array.isArray(zp.phasen) && zp.phasen.length) return { phasen: zp.phasen.map(x => ({ ...x })), bezugsfertig: zp.bezugsfertig || null, auto: !!zp.auto };
+    return zeitplanVorschlag(p, z, z.plan && z.plan.bezugsfertig);
+  }
+  function zeitplanJetzt(zp) {
+    const t = Date.now();
+    const laufen = zp.phasen.filter(x => zpT(x.von) <= t && t <= zpT(x.bis) + ZP_TAG);
+    const naechste = zp.phasen.filter(x => zpT(x.von) > t).sort((a, b) => zpT(a.von) - zpT(b.von))[0];
+    return { laufen, naechste };
+  }
+  async function zeitplanSpeichern(p, zp, extra) {
+    const plan = await planSpeichern(p, { ...(extra || {}), zeitplan: { phasen: zp.phasen, bezugsfertig: zp.bezugsfertig || null, auto: !!zp.auto } });
+    if (extra) p.plan = { ...p.plan, ...extra };
+    p.planRoh = plan; p.plan = { ...p.plan, zeitplan: plan.zeitplan };
+  }
+
+  // Karte „Zeitplan“: Balken je Phase auf einer Achse in Monaten. Ziehen verschiebt, Ziehen am Rand ändert Beginn
+  // oder Ende (auf eine Woche gerundet). Antippen öffnet die Phase. Tastatur: Pfeile verschieben, mit Umschalt das Ende.
+  function zeitplanKarte(p, z) {
+    let zp = zeitplanVon(p, z);
+    const karte = el(`<div class="card eq-zp"><div class="card-h"><div><div class="card-t">Zeitplan</div>
+        <div class="card-s">Phasen ziehen zum Verschieben, am Rand ziehen für Beginn oder Ende</div></div>
+        <button type="button" class="add-btn" id="zpNeu">+ Phase</button></div>
+      <div class="card-b" id="zpInhalt"></div></div>`);
+    const v = karte.querySelector("#zpInhalt");
+    const darf = () => { if (istGesperrt()) { openUpgradeSheet("gesperrt"); return false; } return true; };
+    const sichern = async (meldung) => { try { await zeitplanSpeichern(p, zp); if (meldung) showToast(meldung); } catch (e) { showToast(window.fehlerText(e)); } };
+    function zeichne() {
+      const alle = zp.phasen.map(x => [zpT(x.von), zpT(x.bis)]).flat().concat(zp.bezugsfertig ? [zpT(zp.bezugsfertig)] : []).concat([Date.now()]);
+      const d0 = new Date(Math.min(...alle)), d1 = new Date(Math.max(...alle));
+      const a0 = new Date(d0.getFullYear(), d0.getMonth(), 1).getTime(), a1 = new Date(d1.getFullYear(), d1.getMonth() + 1, 1).getTime();
+      const span = Math.max(ZP_TAG * 30, a1 - a0);
+      const X = (t) => ((t - a0) / span * 100);
+      const monate = []; for (let d = new Date(a0); d.getTime() < a1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) monate.push(d.getTime());
+      const breit = monate.length > 14;
+      const jetzt = zeitplanJetzt(zp);
+      const heute = X(Date.now());
+      v.innerHTML = `
+        <div class="eq-zp-kopf">
+          <button type="button" class="eq-zp-bf" id="zpBezug"><span>Bezugsfertig</span><b>${zp.bezugsfertig ? esc(datumKurz(zp.bezugsfertig)) : "noch offen"}</b></button>
+          <div class="eq-zp-stand">${jetzt.laufen.length ? "Jetzt: " + esc(jetzt.laufen.map(x => x.name).join(", ")) : jetzt.naechste ? "Als Nächstes: " + esc(jetzt.naechste.name) + " ab " + esc(datumKurz(jetzt.naechste.von)) : "Alle Phasen liegen hinter dir"}</div>
+          <button type="button" class="add-btn" id="zpVorschlag">Vorschlag neu</button>
+        </div>
+        <div class="eq-zp-feld" role="group" aria-label="Zeitplan">
+          <div class="eq-zp-achse"><span class="eq-zp-l"></span><div class="eq-zp-spur">${monate.map(t => { const d = new Date(t); return `<i style="left:${X(t).toFixed(2)}%">${d.getMonth() === 0 || t === monate[0] ? d.toLocaleDateString(LOC, { month: "short" }) + " " + String(d.getFullYear()).slice(2) : breit ? "" : d.toLocaleDateString(LOC, { month: "narrow" })}</i>`; }).join("")}</div></div>
+          ${zp.phasen.map((x, i) => `<div class="eq-zp-z">
+            <span class="eq-zp-l">${esc(x.name)}</span>
+            <div class="eq-zp-spur">
+              ${heute >= 0 && heute <= 100 ? `<i class="eq-zp-heute" style="left:${heute.toFixed(2)}%"></i>` : ""}
+              ${zp.bezugsfertig ? `<i class="eq-zp-ziel" style="left:${X(zpT(zp.bezugsfertig)).toFixed(2)}%"></i>` : ""}
+              <button type="button" class="eq-zp-b k${i % 6}${zpT(x.bis) < Date.now() ? " vorbei" : ""}" data-zp="${i}" style="left:${X(zpT(x.von)).toFixed(2)}%;width:${Math.max(1.5, X(zpT(x.bis) + ZP_TAG) - X(zpT(x.von))).toFixed(2)}%"
+                aria-label="${esc(x.name + ": " + datumKurz(x.von) + " bis " + datumKurz(x.bis) + ". Pfeiltasten verschieben, mit Umschalt das Ende.")}">
+                <i class="eq-zp-g a" data-rand="a"></i><span>${esc(datumKurz(x.von).slice(0, 6) + " – " + datumKurz(x.bis).slice(0, 6))}</span><i class="eq-zp-g e" data-rand="e"></i></button>
+            </div></div>`).join("")}
+        </div>
+        <div class="eq-zp-leg"><span><i class="eq-zp-heute"></i>heute</span>${zp.bezugsfertig ? `<span><i class="eq-zp-ziel"></i>bezugsfertig</span>` : ""}<span>${zp.auto ? "Vorschlag von ESTRIQ – passe ihn an" : "dein Plan"}</span></div>`;
+      v.querySelector("#zpBezug").onclick = () => openBezugsfertig();
+      v.querySelector("#zpVorschlag").onclick = async (e) => {
+        const b = e.currentTarget; if (!darf()) return;
+        if (!zp.auto && b.dataset.sicher !== "1") { b.dataset.sicher = "1"; b.textContent = "Deinen Plan ersetzen?"; return; }
+        zp = zeitplanVorschlag(p, z, zp.bezugsfertig && !zp.auto ? zp.bezugsfertig : (z.plan.bezugsfertig || null)); zeichne(); sichern("Vorschlag übernommen.");
+      };
+      // Ziehen
+      v.querySelectorAll("[data-zp]").forEach(b => {
+        const i = Number(b.dataset.zp), spur = b.parentNode;
+        let st = null;
+        b.addEventListener("pointerdown", (e) => {
+          if (e.button && e.button !== 0) return;
+          const r = b.getBoundingClientRect(), x = e.clientX - r.left;
+          st = { x0: e.clientX, mode: x < 14 ? "a" : r.width - x < 14 ? "e" : "m", von: zp.phasen[i].von, bis: zp.phasen[i].bis, w: spur.getBoundingClientRect().width, bewegt: false };
+          try { b.setPointerCapture(e.pointerId); } catch (_) {}
+        });
+        b.addEventListener("pointermove", (e) => {
+          if (!st) return;
+          const dx = e.clientX - st.x0; if (Math.abs(dx) > 4) st.bewegt = true; if (!st.bewegt) return;
+          e.preventDefault();
+          const tage = Math.round(dx / st.w * span / ZP_TAG / 7) * 7;
+          const ph = zp.phasen[i];
+          if (st.mode === "m") { ph.von = zpPlus(st.von, tage); ph.bis = zpPlus(st.bis, tage); }
+          else if (st.mode === "a") { ph.von = zpPlus(st.von, tage); if (zpT(ph.von) > zpT(ph.bis) - 6 * ZP_TAG) ph.von = zpPlus(ph.bis, -7); }
+          else { ph.bis = zpPlus(st.bis, tage); if (zpT(ph.bis) < zpT(ph.von) + 6 * ZP_TAG) ph.bis = zpPlus(ph.von, 7); }
+          b.style.left = X(zpT(ph.von)).toFixed(2) + "%"; b.style.width = Math.max(1.5, X(zpT(ph.bis) + ZP_TAG) - X(zpT(ph.von))).toFixed(2) + "%";
+          b.querySelector("span").textContent = datumKurz(ph.von).slice(0, 6) + " – " + datumKurz(ph.bis).slice(0, 6);
+        });
+        const ende = () => {
+          if (!st) return; const bew = st.bewegt; st = null;
+          if (!bew) { openPhase(i); return; }
+          if (!darf()) { zp = zeitplanVon(p, z); zeichne(); return; }
+          zp.auto = false; zeichne(); sichern();
+        };
+        b.addEventListener("pointerup", ende);
+        b.addEventListener("pointercancel", () => { st = null; zeichne(); });
+        b.addEventListener("keydown", (e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault(); if (!darf()) return;
+          const t = e.key === "ArrowLeft" ? -7 : 7, ph = zp.phasen[i];
+          if (e.shiftKey) { ph.bis = zpPlus(ph.bis, t); if (zpT(ph.bis) < zpT(ph.von) + 6 * ZP_TAG) ph.bis = zpPlus(ph.von, 7); }
+          else { ph.von = zpPlus(ph.von, t); ph.bis = zpPlus(ph.bis, t); }
+          zp.auto = false; zeichne(); const nb = v.querySelector(`[data-zp="${i}"]`); if (nb) nb.focus(); sichern();
+        });
+      });
+    }
+    function openPhase(i) {
+      const neu = i == null, ph = neu ? { id: "eigen" + Date.now().toString(36), name: "", von: zpIso(Date.now()), bis: zpPlus(zpIso(Date.now()), 28) } : zp.phasen[i];
+      const sheet = openSheet(neu ? "Phase hinzufügen" : ph.name, p.name, `
+        ${ef("Name", "name", ph.name, "text", { pflicht: true, platzhalter: "z. B. Elektrik, Baugenehmigung" })}
+        <div class="eq-ef2">${ef("Beginn", "von", ph.von, "date", { pflicht: true })}${ef("Ende", "bis", ph.bis, "date", { pflicht: true })}</div>
+        <div class="note">Phasen dürfen sich überschneiden – zum Beispiel Finanzierung und Kauf.</div>
+        ${efAktionen({ loeschen: neu ? null : "Phase entfernen" })}`);
+      efBind(sheet, async (w) => {
+        if (w.von > w.bis) throw Object.assign(new Error("zeit"), { eqText: "Das Ende liegt vor dem Beginn." });
+        const n = { ...ph, name: text(w.name) || "Phase", von: w.von, bis: w.bis };
+        if (neu) zp.phasen.push(n); else zp.phasen[i] = n;
+        zp.auto = false;
+        await zeitplanSpeichern(p, zp);
+      }, neu ? null : async () => { zp.phasen.splice(i, 1); zp.auto = false; await zeitplanSpeichern(p, zp); }, "Phase entfernen?",
+      () => { showToast("Gespeichert."); route("projekt:" + p.id); }, () => { showToast("Entfernt."); route("projekt:" + p.id); });
+    }
+    function openBezugsfertig() {
+      const sheet = openSheet("Bezugsfertig", p.name, `
+        ${ef("Wann soll das Objekt bezugsfertig sein?", "bezugsfertig", zp.bezugsfertig || "", "date", { hinweis: zp.auto ? "ESTRIQ richtet die Sanierung und die Vermietung danach aus." : "Dein Plan bleibt, wie er ist. Mit „Vorschlag neu“ richtet ESTRIQ alles danach aus." })}
+        ${efAktionen({})}`);
+      efBind(sheet, async (w) => {
+        const bf = w.bezugsfertig || null;
+        zp = zp.auto ? zeitplanVorschlag(p, z, bf) : { ...zp, bezugsfertig: bf };
+        await zeitplanSpeichern(p, zp, { bezugsfertig: bf });
+      }, null, null, () => { showToast("Gespeichert."); route("projekt:" + p.id); });
+    }
+    karte.querySelector("#zpNeu").onclick = () => { if (darf()) openPhase(null); };
+    zeichne();
+    return karte;
+  }
+
+  // Kurzübersicht oben auf der Projektseite: Urteil, die wichtigsten Zahlen, Zeitplan in einem Satz
+  function projektKurzKarte(p, z) {
+    const u = projektUrteil(z), zp = zeitplanVon(p, z), jetzt = zeitplanJetzt(zp);
+    const k = (titel, wert, unter, kl) => `<div class="eq-pk-k${kl ? " " + kl : ""}"><span>${esc(titel)}</span><b>${wert}</b>${unter ? `<small>${esc(unter)}</small>` : ""}</div>`;
+    const offenPl = (() => { try { const l = prueflisteVon(p), g = new Set(Array.isArray(p.planRoh && p.planRoh.pruefliste) ? p.planRoh.pruefliste : []); return l.filter(x => !g.has(x[0])).length; } catch (_) { return null; } })();
+    const karte = el(`<div class="card eq-pkurz">
+      <div class="eq-pk-kopf"><div class="card-t">Kurzübersicht</div>${u.offen ? "" : `<span class="eq-marke ${u.stufe}">${esc(u.wort)}</span>`}</div>
+      <div class="eq-pk-r">
+        ${k("Cashflow nach Plan", u.offen ? "—" : esc((z.cashflow < 0 ? "−" : "+") + eur(Math.abs(z.cashflow))), "im Monat", !u.offen && z.cashflow < 0 ? "minus" : "")}
+        ${k("Gesamtinvestition", z.INV > 0 ? esc(eur(z.INV)) : "—", z.bestand ? "Sanierung und Kosten" : "mit Nebenkosten und Sanierung")}
+        ${k("Eigenkapital", z.INV > 0 ? esc(eur(z.EK)) : "—", z.INV > 0 ? prozent(z.EK / z.INV * 100, 0) + " der Investition" : "")}
+        ${k("Kaltmiete", esc(eur(z.KM)), "im Monat" + (z.N ? " · " + mehrzahl(z.N, "Einheit", "Einheiten") : ""))}
+        ${k("Bezugsfertig", zp.bezugsfertig ? esc(datumKurz(zp.bezugsfertig)) : "offen", jetzt.laufen.length ? "jetzt: " + jetzt.laufen.map(x => x.name).join(", ") : jetzt.naechste ? "als Nächstes: " + jetzt.naechste.name : "")}
+      </div>
+      ${u.satz ? `<div class="eq-pk-satz">${esc(u.satz)}${offenPl ? " · Prüfliste: " + offenPl + " offen" : ""}</div>` : ""}
+    </div>`);
+    return karte;
+  }
+
+  // Säulen je Jahr, zwei Teile gestapelt (z. B. Einzahlung und Zinsen). Antippen oder Pfeiltasten zeigen das Jahr in Worten.
+  // Die ganze Fläche ist ein Ziel (die Säulen allein wären schmaler als 44 px).
+  function rcJahre(j) {
+    const n = j.x.length, max = Math.max(...j.x.map((_, i) => (j.a.werte[i] || 0) + (j.b.werte[i] || 0)), 1);
+    const schritt = n > 30 ? 10 : n > 12 ? 5 : 1;
+    return `<div class="rc-jahre" data-rcj='${esc(JSON.stringify({ x: j.x, a: j.a, b: j.b }))}' data-i="${n - 1}">
+      <div class="rc-jahre-f" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="${n - 1}" aria-valuenow="${n - 1}" aria-label="${esc(j.a.l + " und " + j.b.l + " je Jahr – Pfeiltasten wählen das Jahr")}">${j.x.map((x, i) => `<div class="rc-jahre-s${i === n - 1 ? " wahl" : ""}">
+        <i class="b" style="height:${((j.b.werte[i] || 0) / max * 100).toFixed(2)}%"></i><i class="a" style="height:${((j.a.werte[i] || 0) / max * 100).toFixed(2)}%"></i></div>`).join("")}</div>
+      <div class="rc-jahre-x">${j.x.map((x, i) => `<span>${i % schritt === 0 || i === n - 1 ? esc(String(x)) : ""}</span>`).join("")}</div>
+      <div class="rc-leg"><b class="rc-ja"></b>${esc(j.a.l)} <b class="rc-jb"></b>${esc(j.b.l)}</div>
+      <div class="rc-jahre-info" aria-live="polite">${esc(j.x[n - 1] + ": " + j.a.l + " " + eur(j.a.werte[n - 1] || 0) + " · " + j.b.l + " " + eur(j.b.werte[n - 1] || 0))}</div>
+    </div>`;
+  }
+  function rcJahrWaehlen(box, i) {
+    let d; try { d = JSON.parse(box.dataset.rcj); } catch (_) { return; }
+    i = Math.max(0, Math.min(d.x.length - 1, i)); box.dataset.i = i;
+    box.querySelectorAll(".rc-jahre-s").forEach((b, k) => b.classList.toggle("wahl", k === i));
+    const f = box.querySelector(".rc-jahre-f"); if (f) f.setAttribute("aria-valuenow", i);
+    box.querySelector(".rc-jahre-info").textContent = d.x[i] + ": " + d.a.l + " " + eur(d.a.werte[i] || 0) + " · " + d.b.l + " " + eur(d.b.werte[i] || 0);
+  }
+  document.addEventListener("click", (e) => {
+    const f = e.target.closest && e.target.closest(".rc-jahre-f"); if (!f) return;
+    const box = f.closest(".rc-jahre"), n = f.children.length, r = f.getBoundingClientRect();
+    rcJahrWaehlen(box, Math.floor((e.clientX - r.left) / r.width * n));
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    const f = e.target.closest && e.target.closest(".rc-jahre-f"); if (!f || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault(); const box = f.closest(".rc-jahre"); rcJahrWaehlen(box, Number(box.dataset.i) + (e.key === "ArrowLeft" ? -1 : 1));
+  });
 
   /* ---------- Fenster der Projektseite ---------- */
 

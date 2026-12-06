@@ -3213,6 +3213,62 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 .sheet .eq-ocr-l span{font-size:var(--eq-t-1);color:var(--soft)}
 .sheet .eq-ocr-l b{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .sheet .eq-ocr-k{display:flex;flex-wrap:wrap;gap:8px}
+/* v=99 Paket D: Kurzübersicht, Zeitplan, Säulen je Jahr */
+#app .eq-pkurz{display:grid;gap:12px}
+#app .eq-pk-kopf{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#app .eq-pk-r{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:900px){#app .eq-pk-r{grid-template-columns:repeat(5,minmax(0,1fr))}}
+#app .eq-pk-k{display:flex;flex-direction:column;gap:2px;padding:12px;border-radius:14px;background:var(--eq-mulde);min-width:0}
+#app .eq-pk-k span{font-size:var(--eq-t-1);color:var(--soft)}
+#app .eq-pk-k b{font-size:var(--eq-t-6);font-variant-numeric:tabular-nums;line-height:1.15;overflow-wrap:anywhere}
+#app .eq-pk-k.minus b{color:var(--danger)}
+#app .eq-pk-k small{font-size:var(--eq-t-1);color:var(--soft)}
+#app .eq-pk-satz{font-size:var(--eq-t-2);color:var(--soft)}
+#app .eq-zp-kopf{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:12px}
+#app .eq-zp-bf{display:flex;flex-direction:column;align-items:flex-start;min-height:44px;padding:6px 12px;border:1px solid var(--stroke-2);border-radius:12px;background:transparent;color:var(--text);font:inherit;cursor:pointer}
+#app .eq-zp-bf span{font-size:var(--eq-t-1);color:var(--soft)}
+#app .eq-zp-stand{flex:1 1 160px;font-size:var(--eq-t-2);color:var(--soft)}
+#app .eq-zp-feld{display:grid;gap:6px;overflow:hidden}
+#app .eq-zp-z,#app .eq-zp-achse{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;align-items:center}
+#app .eq-zp-l{font-size:var(--eq-t-1);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .eq-zp-spur{position:relative;height:52px;border-radius:10px;background:var(--eq-mulde)}
+#app .eq-zp-achse .eq-zp-spur{height:22px;background:transparent}
+#app .eq-zp-achse i{position:absolute;top:2px;font-style:normal;font-size:13px;color:var(--softer);white-space:nowrap;padding-left:3px;border-left:1px solid var(--stroke)}
+#app .eq-zp-b{position:absolute;top:4px;height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding:0 8px;border:0;border-radius:9px;color:var(--on-accent);font:600 13px/1 var(--fbody);cursor:grab;touch-action:none;overflow:hidden;white-space:nowrap}
+#app .eq-zp-b span{overflow:hidden;text-overflow:ellipsis}
+#app .eq-zp-b:active{cursor:grabbing}
+#app .eq-zp-b:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+#app .eq-zp-b.k0{background:var(--eq-reihe-1)}
+#app .eq-zp-b.k1{background:var(--eq-reihe-3);color:var(--bg)}
+#app .eq-zp-b.k2{background:var(--eq-reihe-5);color:#fff}
+#app .eq-zp-b.k3{background:var(--warn);color:#1E1600}
+#app .eq-zp-b.k4{background:var(--eq-reihe-2);color:var(--bg)}
+#app .eq-zp-b.k5{background:var(--eq-reihe-4);color:var(--text)}
+#app .eq-zp-b.vorbei{opacity:.55}
+#app .eq-zp-g{position:absolute;top:0;bottom:0;width:12px;cursor:ew-resize}
+#app .eq-zp-g.a{left:0}
+#app .eq-zp-g.e{right:0}
+#app .eq-zp-g::after{content:"";position:absolute;top:10px;bottom:10px;left:5px;width:2px;border-radius:1px;background:currentColor;opacity:.45}
+#app .eq-zp-heute{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--text);opacity:.6;pointer-events:none;z-index:1}
+#app .eq-zp-ziel{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--ok);pointer-events:none;z-index:1}
+#app .eq-zp-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:var(--eq-t-1);color:var(--soft)}
+#app .eq-zp-leg i{position:static;display:inline-block;height:12px;margin-right:6px;vertical-align:-2px}
+@media (max-width:599px){#app .eq-zp-z,#app .eq-zp-achse{grid-template-columns:70px minmax(0,1fr)}#app .eq-zp-b span{display:none}}
+.sheet .rc-jahre{margin:6px 0 4px}
+.sheet .rc-jahre-f{display:flex;align-items:flex-end;gap:2px;height:150px}
+.sheet .rc-jahre-f{cursor:pointer;border-radius:6px}.sheet .rc-jahre-f:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+.sheet .rc-jahre-s{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end}
+.sheet .rc-jahre-s i{display:block;width:100%}
+.sheet .rc-jahre-s i.a{background:var(--eq-reihe-1);border-radius:0 0 2px 2px}
+.sheet .rc-jahre-s i.b{background:var(--warn);border-radius:2px 2px 0 0}
+.sheet .rc-jahre-s.wahl i{outline:2px solid var(--text);outline-offset:-1px}
+.sheet .rc-jahre-x{display:flex;gap:2px;margin-top:4px}
+.sheet .rc-jahre-x span{flex:1 1 0;min-width:0;font-size:13px;color:var(--soft);white-space:nowrap;overflow:visible}
+.sheet .rc-ja,.sheet .rc-jb{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 6px 0 10px;vertical-align:-1px}
+.sheet .rc-ja{background:var(--eq-reihe-1)}
+.sheet .rc-jb{background:var(--warn)}
+.sheet .rc-jahre-info{font-size:var(--eq-t-2);margin-top:6px;font-variant-numeric:tabular-nums}
+@media (min-width:900px){#app .eq-zp-z,#app .eq-zp-achse{grid-template-columns:132px minmax(0,1fr)}}
 /* ---------- 6. Raster für große Bildschirme (v=87) ----------
    iPad quer, MacBook, großer Monitor: Die Seite ist ein Raster aus 12 Spalten.
    Breite Bausteine (Hauptkarte, Wasserfall, Vermögen, Tabellen, Kredite) bleiben
@@ -4197,10 +4253,10 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./data-loader.js?v=98"></script>
-<script src="./data-save.js?v=98"></script>
-<script src="./finance-engine.js?v=98"></script>
-<script src="./app.js?v=98"></script>
+<script src="./data-loader.js?v=99"></script>
+<script src="./data-save.js?v=99"></script>
+<script src="./finance-engine.js?v=99"></script>
+<script src="./app.js?v=99"></script>
 
 <script>
 /* =====================================================================
