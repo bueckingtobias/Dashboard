@@ -3307,6 +3307,50 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 .sheet .eq-ocr-abl div,.sheet .eq-ocr-abz div{flex-wrap:wrap}
 .sheet .eq-ocr-abl span,.sheet .eq-ocr-abz span{flex:1 1 140px}
 .sheet .eq-ocr-abl b,.sheet .eq-ocr-abz b{flex:0 1 auto;margin-left:auto}
+/* ---------- v=101: Minigrafiken mit echten Zahlen hinter den Kennzahlen ---------- */
+#app .g-kpi>.kpi.eq-sp-karte{overflow:hidden;isolation:isolate}
+/* Eigenes Band unten: die Grafik liegt unter der Beschreibung und läuft nach oben aus, damit die Schrift lesbar bleibt */
+#app .kpi.eq-sp-karte{padding-bottom:68px}
+#app .kpi.eq-sp-karte .tapme{bottom:70px}
+#app .eq-kpi-mini.eq-sp{opacity:1;height:48px;left:var(--eq-a5,20px);right:var(--eq-a5,20px);bottom:14px;-webkit-mask-image:linear-gradient(0deg,#000 62%,rgba(0,0,0,.18) 100%);mask-image:linear-gradient(0deg,#000 62%,rgba(0,0,0,.18) 100%)}
+#app .eq-kpi-mini.eq-sp-fest{height:64px;-webkit-mask-image:none;mask-image:none}
+#app .eq-sp .eq-sp-k1{color:var(--eq-kat-1)}#app .eq-sp .eq-sp-k2{color:var(--eq-kat-4)}#app .eq-sp .eq-sp-k3{color:var(--eq-kat-3)}#app .eq-sp .eq-sp-k4{color:var(--eq-kat-2)}
+#app .eq-sp .eq-sp-k5{color:var(--eq-kat-5)}#app .eq-sp .eq-sp-k6{color:var(--eq-kat-6)}#app .eq-sp .eq-sp-k7{color:var(--eq-kat-7)}#app .eq-sp .eq-sp-k8{color:var(--eq-kat-8)}
+#app .eq-sp svg{overflow:visible}
+#app .eq-sp .eq-sp-a{color:var(--mint)}
+#app .eq-sp .eq-sp-g{color:var(--ok)}
+#app .eq-sp .eq-sp-z{color:var(--eq-kat-2)}
+#app .eq-sp .eq-sp-w{color:var(--warn)}
+#app .eq-sp .eq-sp-r{color:var(--danger)}
+#app .eq-sp .eq-sp-n{color:var(--soft)}
+#app .eq-sp stop{stop-color:currentColor}
+#app .eq-sp .eq-sp-li{fill:none;stroke:currentColor;stroke-width:2.25;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+#app .eq-sp .eq-sp-zuk{stroke-width:1.75;stroke-dasharray:3 4;opacity:.6}
+#app .eq-sp .eq-sp-fl2{fill:currentColor;opacity:.07}
+#app .eq-sp .eq-sp-ziel{fill:none;stroke:var(--soft);stroke-width:1.25;stroke-dasharray:2 3;opacity:.8;vector-effect:non-scaling-stroke}
+#app .eq-sp .eq-sp-gitter{stroke:var(--soft);stroke-width:1;opacity:.16;vector-effect:non-scaling-stroke}
+#app .eq-sp .eq-sp-heute{stroke:var(--text);stroke-width:1;stroke-dasharray:2 3;opacity:.4;vector-effect:non-scaling-stroke}
+#app .eq-sp .eq-sp-halo,#app .eq-sp .eq-sp-ring,#app .eq-sp .eq-sp-dot{fill:none;stroke-linecap:round;vector-effect:non-scaling-stroke}
+#app .eq-sp .eq-sp-halo{stroke:currentColor;stroke-width:18;opacity:.16}
+#app .eq-sp .eq-sp-ring{stroke:var(--panel-solid);stroke-width:10}
+#app .eq-sp .eq-sp-dot{stroke:currentColor;stroke-width:6}
+#app .eq-sp .eq-sp-dot.eq-sp-klein{stroke-width:5}
+#app .eq-sp .eq-sp-bar{fill:currentColor;opacity:.92}
+#app .eq-sp .eq-sp-bar.eq-sp-leise,#app .eq-sp .eq-sp-bahn.eq-sp-leise{opacity:.42}
+#app .eq-sp .eq-sp-spur{fill:var(--soft);opacity:.2}
+#app .eq-sp .eq-sp-spur.eq-sp-leise{opacity:.1}
+#app .eq-sp .eq-sp-frei{fill:var(--soft);fill-opacity:.08;stroke:var(--soft);stroke-opacity:.7;stroke-width:1.25;stroke-dasharray:2.5 2;vector-effect:non-scaling-stroke}
+#app .eq-sp .eq-sp-bahn{fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:round;vector-effect:non-scaling-stroke}
+#app .eq-sp .eq-sp-kreis{fill:none;stroke:currentColor;stroke-width:7}
+#app .eq-sp .eq-sp-kreis.eq-sp-spurk{opacity:.18}
+#app .eq-sp .eq-sp-rund{stroke-linecap:round}
+#app .eq-sp .eq-sp-marke{stroke:var(--text);stroke-width:1.5;opacity:.55}
+@media (max-width:599px){
+  #app .kpi.eq-sp-karte{padding-bottom:56px}
+  #app .kpi.eq-sp-karte .tapme{bottom:58px}
+  #app .eq-kpi-mini.eq-sp{height:40px;left:16px;right:16px;bottom:12px}
+  #app .eq-kpi-mini.eq-sp-fest{height:56px}
+}
 /* ---------- 6. Raster für große Bildschirme (v=87) ----------
    iPad quer, MacBook, großer Monitor: Die Seite ist ein Raster aus 12 Spalten.
    Breite Bausteine (Hauptkarte, Wasserfall, Vermögen, Tabellen, Kredite) bleiben
@@ -4291,10 +4335,10 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./data-loader.js?v=100"></script>
-<script src="./data-save.js?v=100"></script>
-<script src="./finance-engine.js?v=100"></script>
-<script src="./app.js?v=100"></script>
+<script src="./data-loader.js?v=101"></script>
+<script src="./data-save.js?v=101"></script>
+<script src="./finance-engine.js?v=101"></script>
+<script src="./app.js?v=101"></script>
 
 <script>
 /* =====================================================================

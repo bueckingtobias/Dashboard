@@ -4425,7 +4425,7 @@
       let neuDok = null;
       if (f) {
         if (f.size > DOK_MAX) throw Object.assign(new Error("gross"), { eqText: "Die Datei ist größer als 15 MB. Verkleinere sie (z. B. als PDF speichern) und versuch es noch einmal." });
-        const pfad = s._id + "/" + dokZufall() + "-" + dokSicher(f.name);
+        const pfad = dokPfad(s, f);   // v=101: Originalname bleibt
         const { error: e1 } = await window.sb.storage.from("dokumente").upload(pfad, f, { contentType: f.type || "application/octet-stream", upsert: false });
         if (e1) {
           const m = String(e1.message || e1.error || "");
@@ -4433,7 +4433,7 @@
           if (/mime|type/i.test(m)) throw Object.assign(new Error("typ"), { eqText: "Diese Dateiart geht nicht. Erlaubt sind PDF und Fotos." });
           throw e1;
         }
-        const { data, error: e2 } = await window.sb.from("dokumente").insert({ objekt_id: s._id, art: "rechnung", titel, jahr: jahr, datum: w.datum || null, betrag, nebenkosten_id: p.id, pfad, dateiname: f.name, mime: f.type || null, groesse: f.size }).select().single();
+        const { data, error: e2 } = await window.sb.from("dokumente").insert({ objekt_id: s._id, art: "rechnung", titel: dokTitelVon(f) || titel, jahr: jahr, datum: w.datum || null, betrag, nebenkosten_id: p.id, pfad, dateiname: f.name, mime: f.type || null, groesse: f.size }).select().single();
         if (e2) { try { await window.sb.storage.from("dokumente").remove([pfad]); } catch (_) {} throw dokFehltTabelle(e2) ? Object.assign(new Error("fehlt"), { eqText: DOK_FEHLT }) : e2; }
         neuDok = { ...data, pfad };
       }
@@ -4448,7 +4448,7 @@
       }
       // Alter Beleg ersetzt → weg damit; sonst Angaben am Beleg nachziehen
       if (neuDok && d) { try { await window.sb.from("dokumente").delete().eq("id", d.id); await window.sb.storage.from("dokumente").remove([d.pfad]); } catch (_) {} }
-      else if (d) { try { await window.sb.from("dokumente").update({ titel, datum: w.datum || null, betrag, jahr }).eq("id", d.id); } catch (_) {} }
+      else if (d) { try { await window.sb.from("dokumente").update({ datum: w.datum || null, betrag, jahr }).eq("id", d.id); } catch (_) {} }
       dokNeuLaden(s._id);
     }, a ? async () => {
       const { error } = await window.sb.from("nk_ausgaben").delete().eq("id", a.id);
@@ -7637,23 +7637,28 @@
     const hinweise = hinweisKarte(streams); if (hinweise) host.appendChild(hinweise);
 
     // 3 Kennzahlen: erst das Geld, dann die Kredite
-    host.appendChild(wireActs(el(`<div class="grid g-kpi">
-      ${kpiCard("euro", eur(t.ist), "Einnahmen / Monat", "aktuell vermietet", false, "einnahmen", "einnahmen")}
-      ${kpiCard("layers", eur(t.potenzial), "Potenzial / Monat", upside > 0 ? eur(upside) + " ungenutzt" : "voll ausgeschöpft", false, "potenzial", "potenzial")}
-      ${kpiCard("trend", eur(t.jahrIst), "Einnahmen / Jahr", "hochgerechnet", false, "jahr")}
-      ${kpiCard("chart", eur(nettoPot), "Netto-Cashflow bei Vollvermietung", "wenn alles vermietet wäre", false, "nettoPot")}
+    const spU = streams.reduce((a, s) => a.concat(s.einheiten || []), []);
+    const spK = (D.streams || []).reduce((a, s) => a.concat(FE.creditsOf(s)), []);
+    host.appendChild(wireActs(el(`<div class="grid g-kpi eq-sp-reihe">
+      ${spMitMini(kpiCard("euro", eur(t.ist), "Einnahmen / Monat", "aktuell vermietet", false, "einnahmen", "einnahmen"), spMietKachel(spU, "monate"))}
+      ${spMitMini(kpiCard("layers", eur(t.potenzial), "Potenzial / Monat", upside > 0 ? eur(upside) + " ungenutzt" : "voll ausgeschöpft", false, "potenzial", "potenzial"),
+        spU.length ? spBox(spEinheitenSaeulen(spU.map(u => ({ v: FE.unitIncome(u).gesamt || 0, frei: u.status !== "vermietet" })))) : "")}
+      ${spMitMini(kpiCard("trend", eur(t.jahrIst), "Einnahmen / Jahr", "hochgerechnet", false, "jahr"),
+        spBox(spAnteile(streams.length > 1 ? streams.map(s => ({ v: FE.streamMonthly(s).gesamt })) : spU.filter(u => u.status === "vermietet").map(u => ({ v: FE.unitIncome(u).gesamt || 0 })))))}
+      ${spMitMini(kpiCard("chart", eur(nettoPot), "Netto-Cashflow bei Vollvermietung", "wenn alles vermietet wäre", false, "nettoPot"),
+        spBox(spWasserfall(t.potenzial + Math.max(0, stromMonat), debtMonth + Math.max(0, -stromMonat), nettoPot)))}
     </div>`), {
       einnahmen: () => openPortfolioSheet("einnahmen", ctx),
       potenzial: () => openPortfolioSheet("potenzial", ctx),
       jahr: () => openPortfolioSheet("einnahmen", ctx),
       nettoPot: () => openPortfolioSheet("potenzial", ctx)
     }));
-    if (fin.n) host.appendChild(wireActs(el(`<div class="grid g-kpi">
-      ${kpiCard("bank", eur(debtMonth), "Kreditraten / Monat", "davon " + eur(fin.tilgung) + " Tilgung", false, "tilgung", "tilgung")}
-      ${kpiCard("debt", eur(debtRest), "Restschuld heute", "exakt " + eur2(debtRest), false, "schuld", "restschuld")}
-      ${kpiCard("coins", eur(paidSoFar), "Getilgt bisher", prozent(fin.anteil, 0) + " von " + eur(debtOrig), false, "schuld")}
-      ${kpiCard("trend", fin.tilgtNie ? "offen" : !fin.laufend ? "erreicht" : monatLang(fin.ende), "Schuldenfrei",
-        fin.tilgtNie ? "bei einem Kredit ist die Rate zu niedrig" : !fin.laufend ? "alle Kredite abbezahlt" : restzeitText(fin.restMonate), false, "schuld")}
+    if (fin.n) host.appendChild(wireActs(el(`<div class="grid g-kpi eq-sp-reihe">
+      ${spMitMini(kpiCard("bank", eur(debtMonth), "Kreditraten / Monat", "davon " + eur(fin.tilgung) + " Tilgung", false, "tilgung", "tilgung"), (() => { const rv = spRatenJahre(spK); return rv ? spBox(spStapel(rv)) : ""; })())}
+      ${spMitMini(kpiCard("debt", eur(debtRest), "Restschuld heute", "exakt " + eur2(debtRest), false, "schuld", "restschuld"), (() => { const g = spSchuld(spK); return g ? spBox(g) : ""; })())}
+      ${spMitMini(kpiCard("coins", eur(paidSoFar), "Getilgt bisher", prozent(fin.anteil, 0) + " von " + eur(debtOrig), false, "schuld"), debtOrig > 0 ? spBox(spBogen(paidSoFar / debtOrig), { fest: true }) : "")}
+      ${spMitMini(kpiCard("trend", fin.tilgtNie ? "offen" : !fin.laufend ? "erreicht" : monatLang(fin.ende), "Schuldenfrei",
+        fin.tilgtNie ? "bei einem Kredit ist die Rate zu niedrig" : !fin.laufend ? "alle Kredite abbezahlt" : restzeitText(fin.restMonate), false, "schuld"), (() => { const g = spSchuldBahnen(spK); return g ? spBox(g) : ""; })())}
     </div>`), {
       tilgung: () => openPortfolioSheet("schuld", ctx),
       schuld: () => openPortfolioSheet("schuld", ctx)
@@ -8006,6 +8011,256 @@
     });
   }
 
+  /* ---------- KENNZAHLEN: MINIGRAFIKEN MIT ECHTEN ZAHLEN (v=101) ---------- */
+  // Jede Grafik zeichnet nur, was in ESTRIQ steht: Kreditpläne, bestätigte Mieten, vereinbarte Mieten, Flächen, Investition.
+  // Schnell am Handy: ein SVG je Kachel, höchstens etwa 70 Punkte, keine Filter, keine Animation.
+  // Punkte sind Linien der Länge null mit runden Enden – so bleiben sie rund, auch wenn die Grafik gestreckt ist.
+  let spNr = 0;
+  const SP_W = 120, SP_H = 48;
+  const spF = (n) => String(Math.round(n * 100) / 100);
+  function spBox(inhalt, opt) {
+    opt = opt || {};
+    return `<span class="eq-kpi-mini eq-sp${opt.fest ? " eq-sp-fest" : ""}"${opt.id ? ` data-sp="${opt.id}"` : ""} aria-hidden="true"><svg viewBox="0 0 ${SP_W} ${SP_H}" preserveAspectRatio="${opt.fest ? "xMaxYMax meet" : "none"}" focusable="false">${inhalt}</svg></span>`;
+  }
+  // Farbverlauf für Flächen: oben kräftig, unten durchsichtig. ton = a (Akzent) | g (gut) | z (Zins) | r (minus) | n (neutral)
+  function spVerlauf(ton, staerke) {
+    const id = "eqsp" + (++spNr);
+    return { id, defs: `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="eq-sp-${ton}" stop-opacity="${staerke || 0.5}"/><stop offset="1" class="eq-sp-${ton}" stop-opacity="0.02"/></linearGradient></defs>` };
+  }
+  const spPunkt = (x, y, ton, gross) => `<path class="eq-sp-halo eq-sp-${ton}" d="M${spF(x)},${spF(y)}h0"/>${gross === false ? "" : `<path class="eq-sp-ring" d="M${spF(x)},${spF(y)}h0"/>`}<path class="eq-sp-dot eq-sp-${ton}" d="M${spF(x)},${spF(y)}h0"/>`;
+  // Lange Reihen ausdünnen, „heute“ bleibt erhalten
+  function spDichte(werte, heute, max) {
+    max = max || 72;
+    if (werte.length <= max) return { werte, heute };
+    const k = Math.ceil(werte.length / max), w = [], idx = [];
+    for (let i = 0; i < werte.length; i += k) { w.push(werte[i]); idx.push(i); }
+    if (idx[idx.length - 1] !== werte.length - 1) { w.push(werte[werte.length - 1]); idx.push(werte.length - 1); }
+    let h = heute == null ? null : idx.findIndex(i => i >= heute);
+    if (heute != null && h < 0) h = w.length - 1;
+    return { werte: w, heute: h };
+  }
+
+  // Verlauf als Fläche: bis „heute“ kräftig, danach gestrichelt und leise; optional Ziellinie mit Punkt, wo sie erreicht wird
+  function spLinie(werte, opt) {
+    opt = opt || {};
+    const d = spDichte(werte, opt.heute);
+    werte = d.werte;
+    const n = werte.length;
+    if (n < 2) return "";
+    const ton = opt.ton || "a";
+    const max = Math.max(opt.ziel || 0, ...werte, 1);
+    const x0 = (opt.ab || 0) * SP_W, X = (i) => x0 + i / (n - 1) * (SP_W - x0), Y = (v) => SP_H - 3 - Math.max(0, v) / max * (SP_H - 11);
+    const pts = werte.map((v, i) => [X(i), Y(v)]);
+    const pfad = (a, b) => pts.slice(a, b + 1).map((p, i) => (i ? "L" : "M") + spF(p[0]) + "," + spF(p[1])).join("");
+    const h = d.heute == null ? n - 1 : Math.max(0, Math.min(n - 1, d.heute));
+    const g = spVerlauf(ton, opt.staerke);
+    let s = g.defs;
+    if (opt.striche) for (let i = opt.striche; i < n - 1; i += opt.striche) s += `<line class="eq-sp-gitter" x1="${spF(X(i))}" x2="${spF(X(i))}" y1="4" y2="${SP_H}"/>`;
+    if (opt.gitter) for (let i = 1; i < opt.gitter; i++) s += `<line class="eq-sp-gitter" x1="${spF(i / opt.gitter * SP_W)}" x2="${spF(i / opt.gitter * SP_W)}" y1="4" y2="${SP_H}"/>`;
+    if (h > 0) s += `<path fill="url(#${g.id})" d="${pfad(0, h)}L${spF(X(h))},${SP_H}L${spF(x0)},${SP_H}Z"/>`;
+    if (h < n - 1) s += `<path class="eq-sp-fl2 eq-sp-${ton}" d="${pfad(h, n - 1)}L${SP_W},${SP_H}L${spF(X(h))},${SP_H}Z"/>`;
+    let treffer = -1;
+    if (opt.ziel) {
+      s += `<line class="eq-sp-ziel" x1="0" x2="${SP_W}" y1="${spF(Y(opt.ziel))}" y2="${spF(Y(opt.ziel))}"/>`;
+      treffer = werte.findIndex(v => v >= opt.ziel);
+    }
+    if (h > 0) s += `<path class="eq-sp-li eq-sp-${ton}" d="${pfad(0, h)}"/>`;
+    if (h < n - 1) s += `<path class="eq-sp-li eq-sp-zuk eq-sp-${ton}" d="${pfad(h, n - 1)}"/>`;
+    if (treffer >= 0) {
+      // Ab dem Treffer grün nachziehen: „ab hier ist die Investition wieder drin“
+      if (treffer < n - 1) s += `<path class="eq-sp-li eq-sp-g" d="${pfad(treffer, n - 1)}"/>`;
+      s += spPunkt(X(treffer), Y(opt.ziel), "g");
+    }
+    if (opt.heute != null) {
+      if (h > 0 && h < n - 1) s += `<line class="eq-sp-heute" x1="${spF(X(h))}" x2="${spF(X(h))}" y1="2" y2="${SP_H}"/>`;
+      s += spPunkt(X(h), Y(werte[h]), ton);
+    } else if (treffer < 0) s += spPunkt(X(n - 1), Y(werte[n - 1]), ton);
+    return s;
+  }
+
+  // Gestapelte Säulen je Jahr: unten Tilgung (Akzent), oben Zins (warm). Das laufende Jahr steht kräftig, die folgenden leiser.
+  function spStapel(paare) {
+    if (!paare || !paare.length) return "";
+    paare = paare.slice(0, 30);
+    const n = paare.length, max = Math.max(...paare.map(p => p.a + p.b), 1), b = SP_W / n, luecke = Math.min(1.6, b * 0.28);
+    const H = SP_H - 4;
+    return paare.map((p, i) => {
+      const ha = p.a / max * H, hb = p.b / max * H, x = spF(i * b + luecke / 2), w = spF(b - luecke), k = i ? " eq-sp-leise" : "";
+      return `<rect class="eq-sp-bar eq-sp-a${k}" x="${x}" y="${spF(SP_H - ha)}" width="${w}" height="${spF(ha)}"/>` +
+        `<rect class="eq-sp-bar eq-sp-z${k}" x="${x}" y="${spF(SP_H - ha - hb)}" width="${w}" height="${spF(Math.max(0, hb - 0.6))}"/>`;
+    }).join("") + `<line class="eq-sp-heute" x1="${spF(b)}" x2="${spF(b)}" y1="2" y2="${SP_H}"/>`;
+  }
+
+  // Zwölf Monate: hinten die vereinbarte Miete als Spur, davor die bestätigten Eingänge; der laufende Monat im Akzent
+  function spMonate(ist, soll, m) {
+    const max = Math.max(soll, ...(ist || [0]), 1), b = SP_W / 12, luecke = b * 0.3, H = SP_H - 6;
+    let s = "";
+    for (let i = 0; i < 12; i++) {
+      const x = spF(i * b + luecke / 2), w = spF(b - luecke), hs = soll / max * H;
+      s += `<rect class="eq-sp-spur${i > m ? " eq-sp-leise" : ""}" x="${x}" y="${spF(SP_H - hs)}" width="${w}" height="${spF(hs)}" rx="1.4"/>`;
+      if (ist && i <= m && ist[i] > 0) { const hi = Math.min(ist[i], max) / max * H; s += `<rect class="eq-sp-bar eq-sp-${i === m ? "a" : "g"}" x="${x}" y="${spF(SP_H - hi)}" width="${w}" height="${spF(hi)}" rx="1.4"/>`; }
+    }
+    return s;
+  }
+  // Aufsummiert im Jahr: bestätigte Eingänge bis heute, danach gestrichelt mit der vereinbarten Miete weitergerechnet
+  function spKum(ist, soll, m) {
+    // Erst ab dem ersten Monat, in dem Mieten in ESTRIQ geführt werden – davor gibt es nichts zu zeichnen
+    let ab = ist && ist.erfasst ? ist.erfasst.findIndex(Boolean) : 0;
+    if (ab < 0 || ab > m) ab = ist ? m : 0;
+    const w = [0];
+    let summe = 0;
+    for (let i = ab; i < 12; i++) { summe += i <= m && ist ? ist[i] : soll; w.push(summe); }
+    // Solange die Eingänge laden, steht nur die gestrichelte Hochrechnung da
+    return spLinie(w, { heute: ist ? m + 1 - ab : 0, ton: ist ? "g" : "a", gitter: ab ? 0 : 4, ab: ab / 12 });
+  }
+
+  // Eine Säule je Einheit: Höhe = vereinbarte Miete; vermietete gefüllt, freie nur umrandet
+  function spEinheitenSaeulen(liste) {
+    if (!liste.length) return "";
+    liste = liste.slice().sort((x, y) => (x.frei - y.frei) || (y.v - x.v)).slice(0, 36);
+    const n = liste.length, max = Math.max(...liste.map(x => x.v), 1), b = SP_W / Math.max(n, 6), luecke = Math.min(2, b * 0.3), H = SP_H - 6, x0 = SP_W - n * b;
+    return liste.map((u, i) => { const h = Math.max(3, u.v / max * H), x = spF(x0 + i * b + luecke / 2), w = spF(b - luecke);
+      return u.frei ? `<rect class="eq-sp-frei" x="${x}" y="${spF(SP_H - h)}" width="${w}" height="${spF(h)}" rx="1.4"/>`
+        : `<rect class="eq-sp-bar eq-sp-a" x="${x}" y="${spF(SP_H - h)}" width="${w}" height="${spF(h)}" rx="1.4"/>`; }).join("");
+  }
+
+  // Wasserfall: Einnahmen rauf, Raten runter, was bleibt
+  function spWasserfall(ein, aus, netto) {
+    const oben = Math.max(ein, netto, 1), unten = Math.min(0, netto), H = SP_H - 6, Y = (v) => 4 + (oben - v) / (oben - unten) * H;
+    const b = SP_W / 3, w = b * 0.56, x = (i) => i * b + (b - w) / 2;
+    const bar = (i, von, bis, ton) => `<rect class="eq-sp-bar eq-sp-${ton}" x="${spF(x(i))}" y="${spF(Y(Math.max(von, bis)))}" width="${spF(w)}" height="${spF(Math.max(1.5, Math.abs(Y(von) - Y(bis))))}" rx="1.6"/>`;
+    const g = (v, i) => `<line class="eq-sp-ziel" x1="${spF(x(i) + w)}" x2="${spF(x(i + 1))}" y1="${spF(Y(v))}" y2="${spF(Y(v))}"/>`;
+    return bar(0, 0, ein, "a") + g(ein, 0) + bar(1, ein, ein - aus, "z") + g(ein - aus, 1) + bar(2, 0, netto, netto >= 0 ? "g" : "r") +
+      (unten < 0 ? `<line class="eq-sp-gitter" x1="0" x2="${SP_W}" y1="${spF(Y(0))}" y2="${spF(Y(0))}"/>` : "");
+  }
+
+  // Ring aus Anteilen, rechts unten, unverzerrt
+  function spRing(teile) {
+    const summe = teile.reduce((a, t) => a + Math.max(0, t.v), 0);
+    if (!summe) return "";
+    const R = 16, U = 2 * Math.PI * R, cx = SP_W - 22, cy = SP_H - 22, spalt = teile.filter(t => t.v > 0).length > 1 ? 2.2 : 0;
+    let weg = 0;
+    return `<circle class="eq-sp-kreis eq-sp-n eq-sp-spurk" cx="${cx}" cy="${cy}" r="${R}"/><g transform="rotate(-90 ${cx} ${cy})">` + teile.filter(t => t.v > 0).map(t => {
+      const l = t.v / summe * U, c = `<circle class="eq-sp-kreis eq-sp-${t.k}" cx="${cx}" cy="${cy}" r="${R}" stroke-dasharray="${spF(Math.max(0.5, l - spalt))} ${spF(U - l + spalt)}" stroke-dashoffset="${spF(-weg)}"/>`;
+      weg += l; return c;
+    }).join("") + `</g>`;
+  }
+  // Halbkreis: Anteil getilgt
+  function spBogen(anteil) {
+    const a = Math.max(0, Math.min(1, anteil || 0)), R = 22, cx = SP_W - 28, cy = SP_H - 3, L = Math.PI * R;
+    const bogen = `M${cx - R},${cy} A${R},${R} 0 0 1 ${cx + R},${cy}`;
+    const w = Math.PI * (1 - a);
+    return `<path class="eq-sp-kreis eq-sp-n eq-sp-spurk" d="${bogen}"/>` +
+      (a > 0 ? `<path class="eq-sp-kreis eq-sp-g eq-sp-rund" d="${bogen}" stroke-dasharray="${spF(Math.max(0.1, a * L - 0.1))} ${spF(L)}"/>` +
+        `<line class="eq-sp-marke" x1="${spF(cx + (R - 7) * Math.cos(w))}" y1="${spF(cy - (R - 7) * Math.sin(w))}" x2="${spF(cx + (R + 7) * Math.cos(w))}" y2="${spF(cy - (R + 7) * Math.sin(w))}"/>` : "");
+  }
+  // Ein Balken je Kredit von Beginn bis schuldenfrei, mit „heute“
+  function spBahnen(reihen, heute) {
+    reihen = reihen.filter(r => r.bis > r.von).slice(0, 6);
+    if (!reihen.length) return "";
+    const von = Math.min(...reihen.map(r => r.von)), bis = Math.max(...reihen.map(r => r.bis), heute + 1);
+    const X = (nr) => 3 + (nr - von) / (bis - von) * (SP_W - 8), n = reihen.length, schritt = Math.min(9, (SP_H - 12) / Math.max(1, n - 1));
+    const y0 = SP_H - 5 - (n - 1) * schritt;
+    let s = reihen.map((r, i) => {
+      const y = spF(y0 + i * schritt), h = Math.min(Math.max(heute, r.von), r.bis);
+      return `<path class="eq-sp-bahn eq-sp-n eq-sp-leise" d="M${spF(X(r.von))},${y}H${spF(X(r.bis))}"/>` +
+        (h > r.von ? `<path class="eq-sp-bahn eq-sp-a" d="M${spF(X(r.von))},${y}H${spF(X(h))}"/>` : "") +
+        `<path class="eq-sp-dot eq-sp-g eq-sp-klein" d="M${spF(X(r.bis))},${y}h0"/>`;
+    }).join("");
+    s += `<line class="eq-sp-heute" x1="${spF(X(heute))}" x2="${spF(X(heute))}" y1="2" y2="${SP_H}"/>`;
+    return s;
+  }
+  // Ein Block je Einheit, Breite nach Fläche, Farbe und Muster nach Zustand
+  function spFlaechen(liste) {
+    if (!liste.length) return "";
+    const summe = liste.reduce((a, u) => a + (u.v > 0 ? u.v : 0), 0), gleich = !(summe > 0);
+    const spalt = 1.6, nutz = SP_W - spalt * (liste.length - 1), H = 20;
+    let x = 0;
+    return liste.map(u => {
+      const w = gleich ? nutz / liste.length : Math.max(2, u.v / summe * nutz);
+      const r = u.k === "leer" ? `<rect class="eq-sp-frei" x="${spF(x)}" y="${SP_H - H}" width="${spF(w)}" height="${H}" rx="1.6"/>`
+        : `<rect class="eq-sp-bar eq-sp-${u.k}" x="${spF(x)}" y="${SP_H - H}" width="${spF(w)}" height="${H}" rx="1.6"/>`;
+      x += w + spalt; return r;
+    }).join("");
+  }
+
+  // Anteile als Blöcke in den Kategoriefarben (z. B. Einnahmen je Objekt oder je Einheit), größter zuerst
+  function spAnteile(liste) {
+    liste = liste.filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 8);
+    if (!liste.length) return "";
+    const summe = liste.reduce((a, x) => a + x.v, 0), spalt = 1.6, nutz = SP_W - spalt * (liste.length - 1), H = 22;
+    let x = 0;
+    return liste.map((u, i) => { const w = Math.max(2, u.v / summe * nutz), r = `<rect class="eq-sp-bar eq-sp-k${i + 1}" x="${spF(x)}" y="${SP_H - H}" width="${spF(w)}" height="${H}" rx="1.6"/>`; x += w + spalt; return r; }).join("");
+  }
+
+  // Bestätigte Mieten eines Jahres, je Monat (dieselbe Rechnung wie das Mietraster); kurz zwischengespeichert
+  const spMz = {};
+  function spMzSchluessel(einheiten, jahr) { return jahr + "|" + einheiten.filter(u => u._id).map(u => u._id).sort().join(","); }
+  function spMietLaden(einheiten, jahr) {
+    const ids = einheiten.filter(u => u._id).map(u => u._id);
+    if (!ids.length || !window.sb) return Promise.resolve(null);
+    const key = spMzSchluessel(einheiten, jahr), c = spMz[key];
+    if (c && Date.now() - c.t < 30e3) return c.p;
+    const p = (async () => {
+      try {
+        const r = await window.sb.from("mietzahlungen").select("*").in("einheit_id", ids).eq("jahr", jahr);
+        if (!r || r.error) return null;
+        const ist = Array(12).fill(0);
+        ist.erfasst = Array(12).fill(false);
+        (r.data || []).forEach(z => {
+          const i = Number(z.monat) - 1, u = einheiten.find(x => x._id === z.einheit_id);
+          if (i >= 0 && i < 12) ist.erfasst[i] = true;
+          if (z.status !== "eingegangen") return;
+          if (i >= 0 && i < 12) ist[i] += z.betrag != null ? Number(z.betrag) || 0 : (u ? FE.unitIncome(u).gesamt : 0);
+        });
+        spMz[key].v = ist;
+        return ist;
+      } catch (_) { return null; }
+    })();
+    spMz[key] = { t: Date.now(), p, v: null };
+    return p;
+  }
+  // Kachel-Grafik der Mieteingänge: sofort mit der vereinbarten Miete, die bestätigten Eingänge kommen nach
+  function spMietKachel(einheiten, art) {
+    const jetzt = new Date(), jahr = jetzt.getFullYear(), m = jetzt.getMonth();
+    const soll = einheiten.filter(u => u.status === "vermietet").reduce((a, u) => a + (FE.unitIncome(u).gesamt || 0), 0);
+    if (!einheiten.length || !(soll > 0)) return "";
+    const zeichne = (ist) => art === "kum" ? spKum(ist, soll, m) : spMonate(ist, soll, m);
+    const c = spMz[spMzSchluessel(einheiten, jahr)];
+    if (c && c.v && Date.now() - c.t < 30e3) return spBox(zeichne(c.v));
+    const id = "sp" + (++spNr);
+    spMietLaden(einheiten, jahr).then(ist => {
+      if (!ist) return;
+      const e = document.querySelector(`[data-sp="${id}"] svg`);
+      if (e) e.innerHTML = zeichne(ist);
+    });
+    return spBox(zeichne(null), { id });
+  }
+  window.spMietNeu = () => { for (const k in spMz) delete spMz[k]; };
+
+  // Zins und Tilgung je Jahr ab heute über mehrere Kredite
+  function spRatenJahre(kredite) {
+    const j0 = new Date().getFullYear(), jahre = {};
+    kredite.filter(kr => kr.start).forEach(kr => kzRaten(kr).forEach(e => { if (e.j < j0) return; const y = jahre[e.j] = jahre[e.j] || { a: 0, b: 0 }; y.a += e.tilgung; y.b += e.zins; }));
+    const L = Object.keys(jahre).sort().map(k => jahre[k]);
+    if (L.length > 1 && L[L.length - 1].a + L[L.length - 1].b < (L[0].a + L[0].b) * 0.5) L.pop();
+    return L.length > 1 ? L : null;
+  }
+  // Restschuld je Monat über mehrere Kredite, dazu der Index von heute
+  function spSchuld(kredite) {
+    const v = objektSchuldVerlauf(kredite);
+    if (!v || v.length < 2) return "";
+    const heuteNr = kzMonNr(new Date().getFullYear(), new Date().getMonth() + 1);
+    let h = v.findIndex(p => p.nr === heuteNr);
+    if (h < 0) h = heuteNr > v[v.length - 1].nr ? v.length - 1 : 0;
+    const jahre = Math.round(v.length / 12);
+    return spLinie(v.map(p => p.v), { heute: h, ton: "a", gitter: jahre > 3 ? Math.min(8, jahre) : 0, staerke: 0.55 });
+  }
+  function spSchuldBahnen(kredite) {
+    const reihen = kredite.filter(kr => kr.start).map(kr => { const r = kzRaten(kr); return r.length ? { von: r[0].nr - 1, bis: r[r.length - 1].nr } : null; }).filter(Boolean);
+    return reihen.length ? spBahnen(reihen, kzMonNr(new Date().getFullYear(), new Date().getMonth() + 1)) : "";
+  }
+  const spMitMini = (html, mini) => mini ? html.replace('class="card kpi', 'class="card kpi eq-sp-karte').replace(/<\/div>\s*$/, mini + "</div>") : html;
   // Kennzahlen: was das Objekt nach Kreditraten bringt und wie es sich rechnet (v=95)
   // Jede Kachel trägt eine leise Minigrafik im Hintergrund. Antippen zeigt dieselbe Grafik groß, mit Werten.
   // Breite: ab 600 px stehen die Kacheln in höchstens zwei Reihen und füllen jede Reihe ganz (--eq-k = Kacheln je Reihe).
@@ -8108,42 +8363,42 @@
     const flaeche = (s.einheiten || []).reduce((a, u) => a + (Number(u.flaeche) || 0), 0);
     const karten = [];   // { html, gross: () => Inhalt des großen Fensters }
     const mitMini = (html, mini) => html.replace(/<\/div>\s*$/, mini + "</div>");
-    const neu = (key, args, mini, gross) => karten.push({ key, html: mitMini(kpiCard(args[0], args[1], args[2], args[3], args[4], gross ? key : args[5], args[6]), mini), gross });
+    const neu = (key, args, mini, gross) => karten.push({ key, html: spMitMini(kpiCard(args[0], args[1], args[2], args[3], args[4], gross ? key : args[5], args[6]), mini), gross });
     const ein = m.gesamt, raten = k ? k.kreditAbtrag : 0;
     // Der Cashflow steht seit v=96 in den drei Kacheln oben auf der Objektseite
     if (k && (s.invest || kredite.length) && s.istProjekt)
       neu("cf", ["wallet", eur(m.netto), "Netto-Cashflow / Monat", CF_HINWEIS, m.netto >= 0, "cf", "cashflow"],
-        kpiMiniBox(kpiSaeulen([{ v: ein, k: "ein" }, { v: raten, k: "aus" }, { v: m.netto, k: m.netto >= 0 ? "gut" : "minus" }])), null);
+        spBox(spWasserfall(ein, raten, m.netto)), null);
     if (k && s.invest) {
       const kalt = kpiEinspielen(m.kalt * 12, k.invest), netto = kpiEinspielen(m.netto * 12, k.invest);
       neu("g-rendite", ["trend", k.bruttoRendite.toLocaleString(LOC) + " %", "Brutto­miet­rendite", "Jahreskaltmiete ÷ Investition", false, null, "rendite"],
-        kalt ? kpiMiniBox(kpiStufen(kalt.werte, k.invest)) : "", () => kpiGrossEinspielen("Kaltmiete", m.kalt * 12, k.invest, kalt));
+        kalt ? spBox(spLinie(kalt.werte, { ziel: k.invest, ton: "a", striche: 5 })) : "", () => kpiGrossEinspielen("Kaltmiete", m.kalt * 12, k.invest, kalt));
       neu("g-roi", ["chart", k.cashflowRoi.toLocaleString(LOC) + " %", "Cashflow-ROI", "Netto-Cashflow im Jahr ÷ Investition", false, null, "roi"],
-        netto ? kpiMiniBox(kpiStufen(netto.werte, k.invest)) : "", () => kpiGrossEinspielen("Netto-Cashflow", m.netto * 12, k.invest, netto));
+        netto ? spBox(spLinie(netto.werte, { ziel: k.invest, ton: m.netto > 0 ? "a" : "r", striche: 5 })) : "", () => kpiGrossEinspielen("Netto-Cashflow", m.netto * 12, k.invest, netto));
       const fk = Math.min(k.invest, kredite.reduce((a, kr) => a + (Number(kr.summe) || 0), 0)), ek = Math.max(0, k.invest - fk);
       neu("g-invest", ["coins", eur(k.invest), "Investition", "eingesetztes Kapital", false, null, "invest"],
-        kpiMiniFest(kpiRingMini([{ v: ek, k: "ein" }, { v: fk, k: "aus" }])), () => kpiGrossTeile("So ist die Investition finanziert",
+        spBox(spRing([{ v: ek, k: "a" }, { v: fk, k: "z" }]), { fest: true }), () => kpiGrossTeile("So ist die Investition finanziert",
           [{ l: "Eigenkapital", v: ek, k: "ein" }, { l: "Kredite", v: fk, k: "aus" }], "Eigenkapital = Investition minus Kreditsummen."));
     }
     if (k && kredite.length) {
       let zins = 0, til = 0;
       kredite.forEach(kr => { const km = kreditMonat(kr); if (km && !km.beginnt && !km.fertig && km.betrag > 0) { zins += km.zins; til += km.tilgung; } });
       neu("g-raten", ["bank", eur(k.kreditAbtrag), "Kreditraten / Monat", "davon " + eur(finanzStand(kredite).tilgung) + " Tilgung", false, null, "tilgung"],
-        (() => { const rv = kpiRatenVerlauf(kredite); return rv ? kpiMiniBox(kpiStapel(rv)) : zins + til > 0 ? kpiMiniBox(kpiTeile([{ v: til, k: "ein" }, { v: zins, k: "aus" }])) : ""; })(), () => kpiGrossRaten(kredite));
+        (() => { const rv = spRatenJahre(kredite); return rv ? spBox(spStapel(rv)) : zins + til > 0 ? spBox(spRing([{ v: til, k: "a" }, { v: zins, k: "z" }]), { fest: true }) : ""; })(), () => kpiGrossRaten(kredite));
       const verlauf = objektSchuldVerlauf(kredite);
       neu("g-schuld", ["debt", eur(k.restschuldGesamt), "Restschuld heute", "exakt " + eur2(k.restschuldGesamt), false, null, "restschuld"],
-        verlauf ? kpiMiniBox(kpiVerlauf(verlauf, kzMonNr(new Date().getFullYear(), new Date().getMonth() + 1))) : "", verlauf ? () => kpiGrossSchuld(verlauf) : null);
+        verlauf ? spBox(spSchuld(kredite)) : "", verlauf ? () => kpiGrossSchuld(verlauf) : null);
     }
     const einheiten = s.einheiten || [];
     const jeEinheit = einheiten.map(u => ({ l: u.wohnung || "Einheit", v: u.status === "vermietet" ? FE.unitIncome(u).gesamt * 12 : 0, frei: u.status !== "vermietet" }));
     neu("g-jahr", ["trend", eur(m.gesamt * 12), "Einnahmen / Jahr", "hochgerechnet"],
-      einheiten.length ? kpiMiniBox(kpiStapel(einheiten.map(u => { const i = FE.unitIncome(u); return u.status === "vermietet" ? { a: (i.kalt || 0) * 12, b: Math.max(0, i.gesamt - (i.kalt || 0)) * 12 } : { a: 0, b: 0 }; }))) : "",
+      spMietKachel(einheiten, "monate"),
       einheiten.length ? () => kpiGrossListe("Einnahmen je Einheit im Jahr", jeEinheit.map(x => ({ l: x.l, v: x.v, text: x.frei ? "frei" : eur(x.v) })), "Miete im Monat × 12, so wie sie heute vereinbart ist.") : null);
     // Die Einheiten-Karte füllt die Reihe auf, wenn sonst eine Lücke bliebe
     if (karten.length % 2) {
       const frei = einheiten.filter(u => u.status !== "vermietet").length;
       neu("g-einh", ["home", m.einheiten, "Einheiten", flaeche ? qm(flaeche) + " gesamt" : "noch ohne Fläche"],
-        einheiten.length ? kpiMiniFest(kpiKacheln(einheiten.map(u => { const st = mietStand(u); return st === "frei" ? "leer" : st === "bestaetigt" ? "gut" : st === "offen" ? "warn" : "ein"; }))) : "",
+        einheiten.length ? spBox(spFlaechen(einheiten.map(u => { const st = mietStand(u); return { v: Number(u.flaeche) || 0, k: st === "frei" ? "leer" : st === "bestaetigt" ? "g" : st === "offen" ? "w" : "a" }; }))) : "",
         einheiten.length ? () => kpiGrossTeile("Vermietet und frei", [{ l: "vermietet", v: einheiten.length - frei, k: "ein", text: String(einheiten.length - frei) }, { l: "frei", v: frei, k: "leer", text: String(frei) }],
           einheiten.map(u => (u.wohnung || "Einheit") + (u.status === "vermietet" ? "" : " (frei)")).join(" · ")) : null);
     }
@@ -12099,6 +12354,16 @@
       .replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
     return (n || "datei").slice(-80);
   }
+  // v=101: Eigener Unterordner je Datei, darin der Originalname (Umlaute umgeschrieben). Ordner 1 bleibt das Objekt.
+  function dokPfad(s, f) {
+    let n = String((f && f.name) || "Datei").normalize("NFC").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss")
+      .normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9 ._()+,-]+/g, "-").replace(/\s+/g, " ").replace(/-{2,}/g, "-").replace(/^[ .-]+|[ .-]+$/g, "");
+    if (!n) n = "Datei";
+    if (n.length > 100) { const e = (n.match(/\.[A-Za-z0-9]{1,5}$/) || [""])[0]; n = n.slice(0, 100 - e.length).trim() + e; }
+    return s._id + "/" + dokZufall() + "/" + n;
+  }
+  // Titel aus dem Dateinamen: ohne Endung, Unterstriche als Leerzeichen
+  const dokTitelVon = (f) => f && f.name ? f.name.replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) : "";
   const dokZufall = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 
   async function ladeDokumente(objektId, neu) {
@@ -12243,7 +12508,7 @@
       ${efArea("Notiz", "notiz", d ? (d.notiz || "") : "")}
       <div class="note">Die Datei liegt in einem geschützten Speicher. Nur Personen deiner Firma können sie öffnen.</div>
       ${efAktionen({ loeschen: d ? "Dokument löschen" : null })}`;
-    const sheet = openSheet(d ? "Dokument" : "Dokument hochladen", nameOhneBruch(s.name), body);
+    const sheet = openSheet(d ? (d.dateiname || d.titel || "Dokument") : "Dokument hochladen", d ? nameOhneBruch(s.name) + " · " + dokArt(d.art)[1] : nameOhneBruch(s.name), body);
     const artFeld = sheet.querySelector('[data-f="art"]'), jahrFeld = sheet.querySelector('[data-f="jahr"]'), titelFeld = sheet.querySelector('[data-f="titel"]');
     const nurRechnung = () => { sheet.querySelectorAll("[data-dok-nur]").forEach(x => { x.hidden = !x.dataset.dokNur.split(" ").includes(artFeld.value); }); };
     artFeld.addEventListener("change", () => { nurRechnung(); if (artFeld.value === "rechnung" && !jahrFeld.value) jahrFeld.value = new Date().getFullYear(); });
@@ -12269,8 +12534,8 @@
       h.textContent = f.name + " · " + dokGroesse(f.size) + (f.size > DOK_MAX ? " – zu groß, höchstens 15 MB" : "");
       h.classList.toggle("bad", f.size > DOK_MAX);
       sheet.querySelector(".eq-dok-knopf").textContent = "Andere Datei wählen";
-      if (!titelFeld.value.trim()) titelFeld.value = f.name.replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[_]+/g, " ").slice(0, 200);
-      if (f.size <= DOK_MAX && ["angebot", "handwerker", "rechnung"].includes(artFeld.value)) belegVorschlag(sheet, f, { betrag: "betrag", datum: "datum", firma: "titel", firmaMit: (x) => (artFeld.value === "angebot" ? "Angebot " : "Rechnung ") + x.firma });   // v=98
+      if (!titelFeld.value.trim() || titelFeld.dataset.ausDatei === "1") { titelFeld.value = dokTitelVon(f); titelFeld.dataset.ausDatei = "1"; titelFeld.oninput = () => { titelFeld.dataset.ausDatei = ""; }; }
+      if (f.size <= DOK_MAX && ["angebot", "handwerker", "rechnung"].includes(artFeld.value)) belegVorschlag(sheet, f, { betrag: "betrag", datum: "datum" });   // v=101: Titel bleibt der Dateiname   // v=98
     });
     const auf = sheet.querySelector("#dokAuf"); if (auf) auf.onclick = () => dokOeffnen(s._id, d);
     const fertig = (meldung) => () => { showToast(meldung); if (nachher) nachher(); };
@@ -12296,7 +12561,7 @@
         const f = datei && datei.files && datei.files[0];
         if (!f) throw Object.assign(new Error("datei"), { eqText: "Bitte wähl eine Datei aus." });
         if (f.size > DOK_MAX) throw Object.assign(new Error("gross"), { eqText: "Die Datei ist größer als 15 MB. Verkleinere sie (z. B. als PDF speichern) und versuch es noch einmal." });
-        const pfad = s._id + "/" + dokZufall() + "-" + dokSicher(f.name);
+        const pfad = dokPfad(s, f);   // v=101: Originalname bleibt
         const { error: e1 } = await window.sb.storage.from("dokumente").upload(pfad, f, { contentType: f.type || "application/octet-stream", upsert: false });
         if (e1) {
           const m = String(e1.message || e1.error || "");
@@ -12431,7 +12696,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=100";
+      sc.src = "./pdf-lib.min.js?v=101";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13097,7 +13362,7 @@
   // Datei hochladen und Dokument anlegen. felder = Spalten der Tabelle dokumente (ohne Pfad und Datei).
   async function dokDateiSpeichern(s, f, felder) {
     if (f.size > DOK_MAX) throw Object.assign(new Error("gross"), { eqText: "Die Datei ist größer als 15 MB. Verkleinere sie (z. B. als PDF speichern) und versuch es noch einmal." });
-    const pfad = s._id + "/" + dokZufall() + "-" + dokSicher(f.name);
+    const pfad = dokPfad(s, f);   // v=101: Originalname bleibt
     const { error: e1 } = await window.sb.storage.from("dokumente").upload(pfad, f, { contentType: f.type || "application/octet-stream", upsert: false });
     if (e1) {
       const m = String(e1.message || e1.error || "");
@@ -13221,7 +13486,7 @@
         if (f && id) {
           try {
             await dokDateiSpeichern(s, f, { art: "handwerker", gewerk_id: g.id, rechnung_id: id, betrag: zahl(w.betrag), datum: text(w.datum) || null,
-              titel: (text(w.bezeichnung) || "Rechnung " + (g.name || "Handwerker")).slice(0, 200) });
+              titel: dokTitelVon(f) || (text(w.bezeichnung) || "Rechnung " + (g.name || "Handwerker")).slice(0, 200) });
           } catch (e) { belegFehler = (e && e.eqText) || window.fehlerText(e); }
         }
         if (gwAenderung) { try { await window.speichereGewerk(g.id, gwAenderung); } catch (_) {} }   // v=99: Baufortschritt / abgeschlossen aus der Rechnung
@@ -13235,7 +13500,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "100";
+  const OCR_V = "101";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
