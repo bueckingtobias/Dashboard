@@ -4393,7 +4393,7 @@
       h.classList.toggle("bad", f.size > DOK_MAX);
       sheet.querySelector(".eq-dok-knopf").textContent = "Andere Datei wählen";
       const bz = sheet.querySelector('[data-f="bezeichnung"]');
-      if (!bz.value.trim()) bz.value = f.name.replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[_]+/g, " ").slice(0, 200);
+      if (!bz.value.trim()) bz.value = f.name.replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[_]+/g, " ").slice(0, 200);      if (f.size <= DOK_MAX) belegVorschlag(sheet, f, { betrag: "betrag", datum: "datum", firma: "bezeichnung", firmaMit: (r) => [r.firma, r.nummer ? "Nr. " + r.nummer : ""].filter(Boolean).join(" · ") });   // v=98
     });
     const auf = sheet.querySelector("#dokAuf"); if (auf) auf.onclick = () => dokOeffnen(s._id, d);
     const fertig = (m) => () => { showToast(m); dokNeuLaden(s._id); zurueck(); };
@@ -12201,6 +12201,7 @@
       h.classList.toggle("bad", f.size > DOK_MAX);
       sheet.querySelector(".eq-dok-knopf").textContent = "Andere Datei wählen";
       if (!titelFeld.value.trim()) titelFeld.value = f.name.replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[_]+/g, " ").slice(0, 200);
+      if (f.size <= DOK_MAX && ["angebot", "handwerker", "rechnung"].includes(artFeld.value)) belegVorschlag(sheet, f, { betrag: "betrag", datum: "datum", firma: "titel", firmaMit: (x) => (artFeld.value === "angebot" ? "Angebot " : "Rechnung ") + x.firma });   // v=98
     });
     const auf = sheet.querySelector("#dokAuf"); if (auf) auf.onclick = () => dokOeffnen(s._id, d);
     const fertig = (meldung) => () => { showToast(meldung); if (nachher) nachher(); };
@@ -12361,7 +12362,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=97";
+      sc.src = "./pdf-lib.min.js?v=98";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13122,6 +13123,7 @@
       h.textContent = f.name + " · " + dokGroesse(f.size) + (f.size > DOK_MAX ? " – zu groß, höchstens 15 MB" : "");
       h.classList.toggle("bad", f.size > DOK_MAX);
       sheet.querySelector(".eq-dok-knopf").textContent = "Andere Datei wählen";
+      if (f.size <= DOK_MAX) belegVorschlag(sheet, f, { betrag: "betrag", datum: "datum", nummer: "beleg", firma: "bezeichnung", firmaMit: (x, alt) => alt.trim() || x.firma }, "#rnBelegBox");   // v=98
     });
     if (r) ladeDokumente(s._id).then(c => {
       const d = c.liste.find(x => x.rechnung_id === r.id), da = sheet.querySelector("#rnBelegDa");
@@ -13155,6 +13157,173 @@
       neu ? null : async () => { await window.loescheRechnung(r.id); },
       "Rechnung löschen?",
       () => { showToast(belegFehler ? "Rechnung gespeichert, der Beleg nicht: " + belegFehler : "Gespeichert."); hwZurueck(s, g.id); });
+  }
+
+  /* ================= RECHNUNGEN AUTOMATISCH LESEN (v=98) ================= */
+  // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
+  // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
+  // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
+  const OCR_V = "98";
+  const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
+  let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
+  async function ocrPdfLaden() {
+    if (!ocrPdf) {
+      ocrPdf = await import(ocrUrl("pdf.min.mjs?v=" + OCR_V));
+      ocrPdf.GlobalWorkerOptions.workerSrc = ocrUrl("pdf.worker.min.mjs?v=" + OCR_V);
+    }
+    return ocrPdf;
+  }
+  const ocrSkript = (src) => new Promise((ja, nein) => { const s = document.createElement("script"); s.src = src; s.onload = ja; s.onerror = () => nein(new Error("Skript fehlt: " + src)); document.head.appendChild(s); });
+  async function ocrTesseract(fort) {
+    if (ocrWorker) return ocrWorker;
+    if (!ocrWorkerLaeuft) ocrWorkerLaeuft = (async () => {
+      if (!window.Tesseract) await ocrSkript(ocrUrl("tesseract.min.js?v=" + OCR_V));
+      ocrWorker = await window.Tesseract.createWorker("deu", 1, {
+        workerPath: ocrUrl("worker.min.js?v=" + OCR_V), corePath: ocrUrl("core"), langPath: ocrUrl("lang"), gzip: true,
+        logger: (m) => { if (ocrFort && m && m.status) ocrFort(m); }
+      });
+      return ocrWorker;
+    })();
+    try { return await ocrWorkerLaeuft; } catch (e) { ocrWorkerLaeuft = null; throw e; }
+  }
+  let ocrFort = null;
+  // Bild auf höchstens 2400 px (lange Seite) bringen – schneller und für die Erkennung genau genug
+  async function ocrBild(file) {
+    let quelle;
+    try { quelle = await createImageBitmap(file); }
+    catch (_) {
+      quelle = await new Promise((ja, nein) => { const img = new Image(); img.onload = () => ja(img); img.onerror = () => nein(new Error("Bild nicht lesbar")); img.src = URL.createObjectURL(file); });
+    }
+    const w = quelle.width, h = quelle.height, f = Math.min(1, 2400 / Math.max(w, h));
+    const c = document.createElement("canvas"); c.width = Math.round(w * f); c.height = Math.round(h * f);
+    c.getContext("2d").drawImage(quelle, 0, 0, c.width, c.height);
+    return c;
+  }
+  async function ocrErkennen(bild) {
+    const w = await ocrTesseract();
+    const { data } = await w.recognize(bild);
+    return (data && data.text) || "";
+  }
+  // Text eines Belegs: PDF mit Text direkt, sonst Erkennung auf dem Bild (bei PDF-Scans die erste Seite)
+  async function belegText(file, fort) {
+    ocrFort = fort || null;
+    const istPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+    if (istPdf) {
+      if (fort) fort({ status: "PDF wird gelesen" });
+      const lib = await ocrPdfLaden();
+      const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      let text = "";
+      for (let i = 1; i <= Math.min(doc.numPages, 2); i++) {
+        const tc = await (await doc.getPage(i)).getTextContent();
+        text += tc.items.map(it => (it.str || "") + (it.hasEOL ? "\n" : " ")).join("") + "\n";
+      }
+      if (text.replace(/\s/g, "").length > 40) return { text, art: "pdf" };
+      const seite = await doc.getPage(1), vp = seite.getViewport({ scale: 2.2 });
+      const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      await seite.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      if (fort) fort({ status: "Scan wird erkannt" });
+      return { text: await ocrErkennen(c), art: "scan" };
+    }
+    if (fort) fort({ status: "Foto wird erkannt" });
+    return { text: await ocrErkennen(await ocrBild(file)), art: "foto" };
+  }
+
+  // ---- Auswertung des Textes ----
+  const OCR_MONATE = { januar: 1, jan: 1, februar: 2, feb: 2, "märz": 3, maerz: 3, mrz: 3, april: 4, apr: 4, mai: 5, juni: 6, jun: 6, juli: 7, jul: 7, august: 8, aug: 8,
+    september: 9, sep: 9, sept: 9, oktober: 10, okt: 10, november: 11, nov: 11, dezember: 12, dez: 12 };
+  function ocrBetraege(zeile) {
+    const out = [], re = /(^|[^\d,.])(\d{1,3}(?:[.  ']\d{3})+|\d+)[,](\d{2})(?![\d])/g;
+    let m;
+    while ((m = re.exec(zeile))) out.push(Number(m[2].replace(/[.  ']/g, "") + "." + m[3]));
+    return out.filter(v => v > 0 && v < 10000000);
+  }
+  function ocrDaten(zeile) {
+    const out = [], heute = new Date(), jMax = heute.getFullYear() + 1;
+    const gut = (j, mo, t) => { if (j < 100) j += 2000; if (j < 2000 || j > jMax || mo < 1 || mo > 12 || t < 1 || t > 31) return; out.push(j + "-" + String(mo).padStart(2, "0") + "-" + String(t).padStart(2, "0")); };
+    let m; const r1 = /(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4}|\d{2})(?!\d)/g;
+    while ((m = r1.exec(zeile))) gut(Number(m[3]), Number(m[2]), Number(m[1]));
+    const r2 = /(\d{4})-(\d{2})-(\d{2})/g;
+    while ((m = r2.exec(zeile))) gut(Number(m[1]), Number(m[2]), Number(m[3]));
+    const r3 = /(\d{1,2})\.?\s+([A-Za-zÄÖÜäöü]{3,9})\.?\s+(\d{4})/g;
+    while ((m = r3.exec(zeile))) { const mo = OCR_MONATE[m[2].toLowerCase()]; if (mo) gut(Number(m[3]), mo, Number(m[1])); }
+    return out;
+  }
+  function belegAuswerten(text, eigeneFirma) {
+    const zeilen = String(text || "").split(/\r?\n/).map(z => z.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const klein = zeilen.map(z => z.toLowerCase());
+    const r = { betrag: null, datum: null, nummer: null, firma: null };
+    // Betrag: Schlüsselwörter nach Rang; Netto- und Steuerzeilen zählen bei allgemeinen Wörtern nicht
+    const RANG = [/zu zahlen|zahlbetrag|zahlungsbetrag|offener betrag|forderungsbetrag/, /rechnungsbetrag|gesamtbetrag|endbetrag|bruttobetrag|gesamtsumme|rechnungssumme|summe brutto|brutto gesamt|gesamt brutto|total/, /brutto/, /gesamt|summe/];
+    for (let rang = 0; rang < RANG.length && r.betrag == null; rang++) {
+      let best = null;
+      klein.forEach((z, i) => {
+        if (!RANG[rang].test(z)) return;
+        if (rang >= 2 && /netto|mwst|ust|steuer|zwischen/.test(z)) return;
+        let b = ocrBetraege(zeilen[i]);
+        if (!b.length && zeilen[i + 1]) b = ocrBetraege(zeilen[i + 1]);
+        if (b.length) best = b[b.length - 1];   // die letzte passende Zeile gewinnt (Gesamtbetrag steht meist unten)
+      });
+      if (best != null) r.betrag = best;
+    }
+    if (r.betrag == null) {
+      const mitW = []; zeilen.forEach(z => { if (/€|eur/i.test(z)) mitW.push(...ocrBetraege(z)); });
+      const alle = mitW.length ? mitW : zeilen.flatMap(ocrBetraege);
+      if (alle.length) r.betrag = Math.max(...alle);
+    }
+    // Datum: Zeile mit „Rechnungsdatum“/„Datum“, sonst das erste Datum
+    const dz = klein.findIndex(z => /rechnungsdatum|belegdatum|ausstellungsdatum|datum der rechnung/.test(z));
+    const dz2 = dz >= 0 ? dz : klein.findIndex(z => /\bdatum\b/.test(z) && !/leistung|liefer|fällig|zahlbar/.test(z));
+    if (dz2 >= 0) { const d = ocrDaten(zeilen[dz2]).concat(zeilen[dz2 + 1] ? ocrDaten(zeilen[dz2 + 1]) : []); if (d.length) r.datum = d[0]; }
+    if (!r.datum) { for (const z of zeilen) { const d = ocrDaten(z); if (d.length) { r.datum = d[0]; break; } } }
+    // Rechnungsnummer
+    const NR = [/(?:rechnungs?\s*-?\s*(?:nr|nummer|no)|re\.?\s*-?\s*nr|beleg\s*-?\s*(?:nr|nummer)|invoice\s*(?:no|number|#))\.?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-\/._]{2,30})/i,
+      /rechnung\s*[:#]\s*([A-Za-z0-9][A-Za-z0-9\-\/._]{2,30})/i];
+    for (const re of NR) { for (const z of zeilen) { const m = z.match(re); if (m && /\d/.test(m[1])) { r.nummer = m[1].replace(/[.,;:]+$/, ""); break; } } if (r.nummer) break; }
+    // Firma: Zeile mit Rechtsform oder bekanntem Absender – nicht die eigene Firma
+    const eigen = String(eigeneFirma || "").toLowerCase().split(/[^a-zäöüß0-9]+/).filter(w => w.length > 3 && !/^(gmbh|mbh|kg|ohg|ug|gbr|und|immobilien|verwaltung|haus|bau)$/.test(w));
+    const fremd = (z) => !eigen.length || !eigen.some(w => z.toLowerCase().includes(w));
+    const FORM = /\b(gmbh|ag|kg|ohg|ug|gbr|e\.\s?k\.|e\.\s?v\.|mbh|stadtwerke|gemeindewerke|versorgung|versicherung|gemeinde|stadt\s|landkreis|zweckverband|finanzamt|energie)\b/i;
+    const kandidaten = zeilen.slice(0, 25).filter(z => FORM.test(z) && fremd(z));
+    let f = kandidaten[0] || zeilen.slice(0, 8).find(z => /[A-Za-zÄÖÜäöü]{3}/.test(z) && !/rechnung|seite|datum|kunde|herrn|frau|tel|fax|www|@|straße|strasse|str\.|weg\s\d|\d{5}|€|eur\b/i.test(z) && fremd(z));
+    if (f) { f = f.split(/\s[·•|–-]\s|,\s/)[0].trim(); r.firma = f.slice(0, 60); }
+    return r;
+  }
+
+  // ---- Oberfläche: Vorschlag unter dem Dateifeld ----
+  // felder: { betrag, datum, nummer, firma } = data-f-Namen im Formular (oder null). Nichts wird ohne Antippen eingetragen.
+  function belegVorschlag(sheet, file, felder, nach) {
+    const ziel = sheet.querySelector(nach || ".eq-dok-wahl");
+    if (!ziel || !file) return;
+    let box = sheet.querySelector(".eq-ocr");
+    if (!box) { box = document.createElement("div"); box.className = "eq-ocr"; box.setAttribute("role", "status"); ziel.insertAdjacentElement("afterend", box); }
+    const lauf = (box.dataset.lauf = String(Date.now()));
+    box.innerHTML = `<div class="eq-ocr-t">Rechnung wird gelesen…</div><div class="eq-ocr-d" data-ocr-st>Das dauert beim ersten Mal etwas länger.</div>`;
+    const st = (m) => { const e = box.querySelector("[data-ocr-st]"); if (!e || box.dataset.lauf !== lauf) return; const p = m.progress != null && m.progress > 0 && m.progress < 1 ? " · " + Math.round(m.progress * 100) + " %" : ""; e.textContent = ({ "loading tesseract core": "Erkennung wird geladen", "loading language traineddata": "Sprache wird geladen", "initializing api": "Erkennung startet", "recognizing text": "Text wird erkannt" }[m.status] || m.status) + p; };
+    belegText(file, st).then(({ text, art }) => {
+      if (box.dataset.lauf !== lauf || !box.isConnected) return;
+      const r = belegAuswerten(text, D && D.abo && D.abo.firma);
+      const teile = [];
+      if (felder.betrag && r.betrag != null) teile.push(["betrag", "Betrag", eur2(r.betrag)]);
+      if (felder.datum && r.datum) teile.push(["datum", "Datum", datumKurz(r.datum)]);
+      if (felder.nummer && r.nummer) teile.push(["nummer", "Rechnungsnummer", r.nummer]);
+      if (felder.firma && r.firma) teile.push(["firma", "Firma", r.firma]);
+      if (!teile.length) { box.innerHTML = `<div class="eq-ocr-t">Nichts Eindeutiges erkannt</div><div class="eq-ocr-d">Trag die Angaben bitte von Hand ein.</div>`; return; }
+      box.innerHTML = `<div class="eq-ocr-t">Erkannt ${art === "pdf" ? "aus dem PDF" : art === "scan" ? "im Scan" : "im Foto"} – bitte prüfen</div>
+        <div class="eq-ocr-l">${teile.map(t => `<div><span>${esc(t[1])}</span><b>${esc(t[2])}</b></div>`).join("")}</div>
+        <div class="eq-ocr-k"><button type="button" class="eq-btn" data-ocr-ja>Übernehmen</button><button type="button" class="add-btn" data-ocr-nein>Verwerfen</button></div>`;
+      const setze = (name, wert) => { const e = sheet.querySelector(`[data-f="${name}"]`); if (!e || wert == null) return; e.value = wert; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); };
+      box.querySelector("[data-ocr-ja]").onclick = () => {
+        if (felder.betrag && r.betrag != null) setze(felder.betrag, String(r.betrag));
+        if (felder.datum && r.datum) setze(felder.datum, r.datum);
+        if (felder.nummer && r.nummer) setze(felder.nummer, r.nummer);
+        if (felder.firma && r.firma) { const e = sheet.querySelector(`[data-f="${felder.firma}"]`); if (e) setze(felder.firma, felder.firmaMit ? felder.firmaMit(r, e.value) : r.firma); }
+        box.innerHTML = `<div class="eq-ocr-t">Übernommen</div><div class="eq-ocr-d">Prüf die Felder und speichere dann.</div>`;
+      };
+      box.querySelector("[data-ocr-nein]").onclick = () => box.remove();
+    }).catch(() => {
+      if (box.dataset.lauf !== lauf || !box.isConnected) return;
+      box.innerHTML = `<div class="eq-ocr-t">Die Rechnung ließ sich nicht lesen</div><div class="eq-ocr-d">Trag die Angaben bitte von Hand ein. Die Datei wird trotzdem gespeichert.</div>`;
+    });
   }
 
   /* ================= PROJEKTE ================= */

@@ -3204,6 +3204,15 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 #app .eq-zk-s:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 #app .eq-zk-info{font-size:var(--eq-t-1);color:var(--soft);margin-top:6px;min-height:18px}
 @media (max-width:599px){#app .eq-zk{grid-template-columns:1fr;justify-items:center}#app .eq-zk-rechts{width:100%}}
+/* v=98: Rechnungen automatisch lesen – Vorschlag unter dem Dateifeld */
+.sheet .eq-ocr{display:grid;gap:8px;margin:-4px 0 16px;padding:12px 14px;border-radius:14px;background:var(--eq-mulde);border-left:3px solid var(--mint)}
+.sheet .eq-ocr-t{font-weight:700;font-size:var(--eq-t-3)}
+.sheet .eq-ocr-d{font-size:var(--eq-t-1);color:var(--soft)}
+.sheet .eq-ocr-l{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 14px}
+.sheet .eq-ocr-l div{display:flex;flex-direction:column;min-width:0}
+.sheet .eq-ocr-l span{font-size:var(--eq-t-1);color:var(--soft)}
+.sheet .eq-ocr-l b{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sheet .eq-ocr-k{display:flex;flex-wrap:wrap;gap:8px}
 /* ---------- 6. Raster für große Bildschirme (v=87) ----------
    iPad quer, MacBook, großer Monitor: Die Seite ist ein Raster aus 12 Spalten.
    Breite Bausteine (Hauptkarte, Wasserfall, Vermögen, Tabellen, Kredite) bleiben
@@ -4188,10 +4197,10 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./data-loader.js?v=97"></script>
-<script src="./data-save.js?v=97"></script>
-<script src="./finance-engine.js?v=97"></script>
-<script src="./app.js?v=97"></script>
+<script src="./data-loader.js?v=98"></script>
+<script src="./data-save.js?v=98"></script>
+<script src="./finance-engine.js?v=98"></script>
+<script src="./app.js?v=98"></script>
 
 <script>
 /* =====================================================================
