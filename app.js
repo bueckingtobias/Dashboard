@@ -3742,11 +3742,14 @@
 
   // Die Abrechnung als geführter Ablauf: 1 Kosten erfassen · 2 Verteilung prüfen · 3 Ergebnis je Einheit.
   // Die Kontrollzeile bleibt in jedem Schritt sichtbar: Summe der Anteile = umlagefähige Summe.
+  // v=96: Mietobjekte haben drei Schritte – Rechnungen, Verteilung und Ergebnis (ein Blick), Versand und Zahlung.
+  // Kostenarten, Zeitraum und Anschrift, Angaben je Einheit, Briefkopf und „Jahr löschen“ stehen unter „Einstellungen“.
+  // Alte Schrittnummern (1 Kosten, 2 Verteilung, 3 Ergebnis, 4 Versand) werden umgerechnet.
   function openNkAbrechnung(s, jahr, startSchritt) {
     const sheet = openSheet(s.istProjekt ? "Erwartete Nebenkosten" : "Nebenkostenabrechnung", s.name, `<div id="nkBody"><div class="note">Wird geladen…</div></div>`);
     const body = sheet.querySelector("#nkBody");
-    let schritt = startSchritt || 0;   // 0 = beim ersten Zeichnen selbst wählen
-    const SCHRITTE = s.istProjekt ? ["Kosten erfassen", "Verteilung prüfen", "Ergebnis je Einheit"] : ["Kosten erfassen", "Verteilung prüfen", "Ergebnis und PDF", "Versand und Zahlung"];
+    let schritt = s.istProjekt ? (startSchritt || 0) : ({ 1: 1, 2: 2, 3: 2, 4: 3 }[startSchritt] || 0);   // 0 = beim ersten Zeichnen selbst wählen
+    const SCHRITTE = s.istProjekt ? ["Kosten erfassen", "Verteilung prüfen", "Ergebnis je Einheit"] : ["Rechnungen", "Verteilung und Ergebnis", "Versand und Zahlung"];
     const N = SCHRITTE.length;
 
     async function zeichne() {
@@ -3759,7 +3762,7 @@
       const ohne = posten.filter(p => !(Number(p.betrag) || 0));
       // Alles erfasst → gleich zum Ergebnis; sonst beginnt der Ablauf vorn
       const js = s.istProjekt ? null : nkJahrStatus(s, jahr, posten, cfg);
-      if (!schritt) schritt = js && (js.art === "zahlung" || js.art === "fertig") ? 4 : posten.some(p => Number(p.betrag) || 0) ? 3 : 1;
+      if (!schritt) schritt = js && (js.art === "zahlung" || js.art === "fertig") ? (s.istProjekt ? 4 : 3) : posten.some(p => Number(p.betrag) || 0) ? (s.istProjekt ? 3 : 2) : 1;
 
       // --- Schritt 1: Kosten ---
       const liste = posten.length ? posten.map(p => {
@@ -3776,10 +3779,11 @@
       const s1 = `
         <div class="nk-liste">${liste}</div>
         <div class="nk-btns">
-          <button type="button" class="add-btn" id="nkAdd">+ Kostenart</button>
+          ${s.istProjekt ? `<button type="button" class="add-btn" id="nkAdd">+ Kostenart</button>` : `<button type="button" class="add-btn" id="nkEinst2">${posten.length ? "Kostenarten bearbeiten" : "Kostenarten einrichten"}</button>`}
           ${posten.length ? "" : `<button type="button" class="add-btn" id="nkVorlage">Vorlage übernehmen</button>`}
+          ${posten.length || s.istProjekt ? "" : `<button type="button" class="add-btn" id="nkVorjahr">Kostenarten aus ${jahr - 1} übernehmen</button>`}
         </div>
-        ${posten.length && !s.istProjekt ? `<div class="note" style="margin-top:10px">Kostenart antippen, um Rechnungen mit Beleg zu erfassen. Die Summe der Rechnungen ist dann der Betrag der Kostenart.${ohne.length ? " Kostenarten ohne Betrag erscheinen nicht auf der Abrechnung." : ""}</div>` : ""}
+        ${posten.length && !s.istProjekt ? `<div class="note" style="margin-top:10px">Kostenart antippen, um Rechnungen mit Beleg zu erfassen. Die Summe der Rechnungen ist dann der Betrag der Kostenart. Neue Kostenarten, Zeitraum und Briefkopf stehen unter „Einstellungen“.${ohne.length ? " Kostenarten ohne Betrag erscheinen nicht auf der Abrechnung." : ""}</div>` : ""}
         ${posten.length ? `<div class="eq-werte" style="margin-top:20px">
           ${wert("Umlagefähig", eur(r.summeUml), "wird verteilt")}
           ${wert("Nicht umlagefähig", eur(r.summeNicht), "trägst du selbst")}
@@ -3867,6 +3871,24 @@
         <div class="wi-hinweis">Die Vorauszahlung ist die bei der Einheit hinterlegte monatliche Nebenkosten-Zahlung${r.hatStrom ? " plus Stromabschlag" : ""} mal die Monate im Abrechnungszeitraum – oder der tatsächlich gezahlte Betrag, wenn du ihn bei der Einheit einträgst. Die Abrechnung muss dem Mieter innerhalb von zwölf Monaten nach Ende des Abrechnungszeitraums zugehen. Orientierung, keine Rechtsberatung.</div>`
         : `<div class="eq-leer" style="padding:16px">Dieses Objekt hat noch keine Einheit.</div>`;
 
+      // --- v=96 Schritt 2 (Mietobjekt): Verteilung und Ergebnis auf einen Blick ---
+      const nNach = r.zeilen.filter(z => z.mieter && z.saldo < -0.005).length + r.zeilen.filter(z => z.vormieter && z.vormieter.saldo < -0.005).length;
+      const nZur = r.zeilen.filter(z => z.mieter && z.saldo > 0.005).length + r.zeilen.filter(z => z.vormieter && z.vormieter.saldo > 0.005).length;
+      const hinweise = warn.concat(r.hatVerbrauch ? ["Bei mindestens einer Kostenart nach Verbrauch fehlen die Werte je Einheit. Bis du sie bei der Kostenart einträgst, verteilt ESTRIQ dort nach Wohnfläche."] : [])
+        .concat(heiz.length ? [heiz.map(p => p.art).join(", ") + ": Die Heizkostenverordnung verlangt 50 bis 70 % nach Verbrauch und den Rest nach Fläche. Stell den Anteil bei der Kostenart ein."] : []);
+      const s2d = s.istProjekt ? "" : `
+        ${hinweise.map(w => `<div class="eq-zustand achtung"><div class="eq-zustand-tx"><div class="eq-zustand-d" style="margin:0;font-size:var(--eq-t-2);color:var(--text)">${esc(w)}</div></div></div>`).join("")}
+        <div class="eq-nkd">
+          <div class="eq-werte eq-nkd-w">
+            ${wert("Kosten umlagefähig", eur(r.summeUml), mehrzahl(uml.length, "Kostenart", "Kostenarten"))}
+            ${wert("Vorauszahlungen", eur(b.vorausMieter), "der Mieter im Zeitraum")}
+            ${wert("Ergebnis Mieter", nkErgebnis(b.saldoMieter), [nNach ? mehrzahl(nNach, "Nachzahlung", "Nachzahlungen") : "", nZur ? mehrzahl(nZur, "Guthaben", "Guthaben") : ""].filter(Boolean).join(" · ") || "alles ausgeglichen")}
+            ${b.anteilLeer > 0.005 ? wert("Leerstand", eur(b.anteilLeer), "trägst du selbst") : ""}
+          </div>
+          ${Object.keys(jeSch).length ? `<div class="eq-nkd-v" aria-label="So werden die Kosten verteilt">${Object.keys(NK_SCH_TEXT).filter(key => jeSch[key] != null).map(key => `<span class="eq-nkd-chip">${esc(NK_SCH_TEXT[key])} <b>${eur(jeSch[key])}</b></span>`).join("")}</div>` : ""}
+          <button type="button" class="eq-nkd-zeit" id="nkAngaben2"><span>${datumKurz(r.von)} – ${datumKurz(r.bis)} · ${esc(a0.strasse ? a0.strasse + ", " + (a0.ort || "") : "Anschrift fehlt noch")}</span><b>Einstellungen ›</b></button>
+        </div>`;
+
       // --- Schritt 4: Versand und Zahlung ---
       let s4 = "";
       if (js) {
@@ -3911,10 +3933,11 @@
           <button type="button" class="cal-btn" id="nkPrev" aria-label="Jahr zurück">‹</button>
           <span>Jahr <b>${jahr}</b></span>
           <button type="button" class="cal-btn" id="nkNext" aria-label="Jahr vor">›</button>
-        </div>` : `<div class="eq-nk-jahre" role="group" aria-label="Abrechnungsjahr wählen">
+        </div>` : `<div class="eq-nk-jahrzeile"><div class="eq-nk-jahre" role="group" aria-label="Abrechnungsjahr wählen">
           <button type="button" class="eq-nk-jc frueh" data-jahr="${Math.min(...jahre.map(x => x.jahr)) - 1}"><b>‹ ${Math.min(...jahre.map(x => x.jahr)) - 1}</b><small>früher</small></button>
           ${jahre.slice().reverse().map(x => `<button type="button" class="eq-nk-jc${x.jahr === jahr ? " on" : ""} ${x.klasse}" data-jahr="${x.jahr}" aria-pressed="${x.jahr === jahr}"><b>${x.jahr}</b><small>${esc(NK_KURZ[x.art] || "")}</small></button>`).join("")}
-        </div>`}
+        </div>
+        <button type="button" class="add-btn eq-nk-einst" id="nkEinst" aria-label="Einstellungen ${jahr}">⚙︎ Einstellungen</button></div>`}
         <div class="eq-schritte${N === 4 ? " eq-vier" : ""}" role="tablist" aria-label="Ablauf der Abrechnung">
           ${SCHRITTE.map((t, i) => `<button type="button" class="eq-schritt${schritt === i + 1 ? " on" : ""}" role="tab" aria-selected="${schritt === i + 1}" data-schritt="${i + 1}"><b>${i + 1}</b><span>${t}</span></button>`).join("")}
         </div>
@@ -3922,9 +3945,10 @@
         ${hatModul() ? "" : `<div class="gw-hinweis" style="margin-bottom:14px">${NUR_LESEN}</div>`}
         ${nkFehlt17 && !s.istProjekt ? `<div class="gw-hinweis" style="margin-bottom:14px">${esc(NK17_FEHLT)}</div>` : ""}
         <div class="eq-schritt-feld" data-feld="1"${schritt === 1 ? "" : " hidden"}>${s1}</div>
-        <div class="eq-schritt-feld" data-feld="2"${schritt === 2 ? "" : " hidden"}>${s2}</div>
-        <div class="eq-schritt-feld" data-feld="3"${schritt === 3 ? "" : " hidden"}>${s3}</div>
-        ${js ? `<div class="eq-schritt-feld" data-feld="4"${schritt === 4 ? "" : " hidden"}>${s4}</div>` : ""}
+        ${s.istProjekt ? `<div class="eq-schritt-feld" data-feld="2"${schritt === 2 ? "" : " hidden"}>${s2}</div>
+        <div class="eq-schritt-feld" data-feld="3"${schritt === 3 ? "" : " hidden"}>${s3}</div>`
+        : `<div class="eq-schritt-feld" data-feld="2"${schritt === 2 ? "" : " hidden"}>${s2d}${s3}</div>
+        ${js ? `<div class="eq-schritt-feld" data-feld="3"${schritt === 3 ? "" : " hidden"}>${s4}</div>` : ""}`}
         <div class="ef-actions eq-fest">
           <div class="ef-knoepfe">
             <button type="button" class="eq-btn" id="nkWeiter"></button>
@@ -3936,7 +3960,8 @@
         schritt = n;
         body.querySelectorAll("[data-feld]").forEach(f => { f.hidden = Number(f.dataset.feld) !== n; });
         body.querySelectorAll("[data-schritt]").forEach(t => { const an = Number(t.dataset.schritt) === n; t.classList.toggle("on", an); t.setAttribute("aria-selected", an); });
-        body.querySelector("#nkWeiter").textContent = n === 1 ? "Weiter: Verteilung prüfen" : n === 2 ? (N === 4 ? "Weiter: Ergebnis und PDF" : "Weiter: Ergebnis je Einheit") : n === 3 && N === 4 ? "Weiter: Versand und Zahlung" : "Fertig";
+        body.querySelector("#nkWeiter").textContent = s.istProjekt ? (n === 1 ? "Weiter: Verteilung prüfen" : n === 2 ? "Weiter: Ergebnis je Einheit" : "Fertig")
+          : n === 1 ? "Weiter: Verteilung und Ergebnis" : n === 2 ? "Weiter: Versand und Zahlung" : "Fertig";
         body.querySelector("#nkZurueck").hidden = n === 1;
         const sb = sheet.querySelector(".sheet-b"); if (sb) sb.scrollTop = 0;
       };
@@ -3979,7 +4004,20 @@
           setze({ ...st0, zahlungen: z }, b);
         });
       }
-      body.querySelector("#nkAdd").onclick = () => openNkPosten(s, jahr, null);
+      { const ad = body.querySelector("#nkAdd"); if (ad) ad.onclick = () => openNkPosten(s, jahr, null); }
+      ["#nkEinst", "#nkEinst2", "#nkAngaben2"].forEach(id => { const e = body.querySelector(id); if (e) e.onclick = () => openNkEinstellungen(s, jahr); });
+      const vj = body.querySelector("#nkVorjahr");
+      if (vj) vj.onclick = async () => {
+        if (istGesperrt()) { openUpgradeSheet("gesperrt"); return; }
+        if (!pruefeModul("nebenkosten")) return;
+        vj.disabled = true;
+        try {
+          const alt = await ladeNebenkosten(s._id, jahr - 1);
+          if (!alt.length) { showToast("Für " + (jahr - 1) + " gibt es keine Kostenarten."); vj.disabled = false; return; }
+          await nkKostenartenKopieren(s, alt, jahr);
+          await zeichne(); showToast("Kostenarten aus " + (jahr - 1) + " übernommen – ohne Beträge.");
+        } catch (e) { vj.disabled = false; showToast(window.fehlerText(e)); }
+      };
       const vb = body.querySelector("#nkVorlage");
       if (vb) vb.onclick = async () => {
         if (istGesperrt()) { openUpgradeSheet("gesperrt"); return; }
@@ -4009,6 +4047,107 @@
     zeichne();
   }
 
+  // Kostenarten eines Jahres in ein anderes übernehmen – ohne Beträge und Rechnungen (v=96)
+  async function nkKostenartenKopieren(s, alt, jahr) {
+    const voll = alt.map(p => ({ objekt_id: s._id, jahr, art: p.art, betrag: 0, schluessel: p.schluessel || "flaeche", umlagefaehig: p.umlagefaehig !== false,
+      mass: p.mass || null, verbrauch_prozent: p.verbrauch_prozent != null ? p.verbrauch_prozent : null, strom: !!p.strom }));
+    let { error } = await window.sb.from("nebenkosten").insert(voll);
+    if (error && /column|42703|schema cache/i.test((error.message || "") + (error.code || ""))) {
+      ({ error } = await window.sb.from("nebenkosten").insert(voll.map(x => ({ objekt_id: x.objekt_id, jahr: x.jahr, art: x.art, betrag: 0, schluessel: x.schluessel, umlagefaehig: x.umlagefaehig }))));
+    }
+    if (error) throw error;
+  }
+
+  // Einstellungen der Nebenkosten eines Jahres (v=96): Zeitraum und Anschrift, Kostenarten, Angaben je Einheit,
+  // Briefkopf und Fußzeile, Jahr löschen. Die Abrechnung selbst bleibt damit schlank.
+  async function openNkEinstellungen(s, jahr) {
+    const sheet = openSheet("Einstellungen " + jahr, "Nebenkosten · " + s.name, `<div id="nkeBody"><div class="note">Wird geladen…</div></div>`);
+    const body = sheet.querySelector("#nkeBody");
+    const zurueck = () => openNkEinstellungen(objektMitId(s._id) || s, jahr);
+    const zeichne = async () => {
+      const posten = await ladeNebenkosten(s._id, jahr);
+      const cfg = await ladeNkAbrechnung(s._id, jahr);
+      if (!body.isConnected) return;
+      const r = nkVerteilung(s, posten, cfg), a0 = (cfg && cfg.daten && cfg.daten.anschrift) || {};
+      body.innerHTML = `
+        <div class="eq-zurueck-z"><button type="button" class="add-btn eq-zurueck" id="nkeZurueck">‹ Zurück zur Abrechnung ${jahr}</button></div>
+        ${efTitel("Zeitraum und Anschrift")}
+        <div class="nk-p eq-nk-fest" id="nkeAngaben" role="button" tabindex="0">
+          <div class="nk-p-tx"><div class="nk-p-n">${datumKurz(r.von)} – ${datumKurz(r.bis)}</div>
+            <div class="nk-p-m">${esc([mehrzahl(r.tage, "Tag", "Tage"), a0.strasse ? a0.strasse + ", " + (a0.ort || "") : "Anschrift des Objekts fehlt noch", cfg && cfg.briefdatum ? "Brief vom " + datumKurz(cfg.briefdatum) : ""].filter(Boolean).join(" · "))}</div></div>
+          <span class="add-btn">Ändern</span></div>
+        ${efTitel("Kostenarten " + jahr)}
+        <div class="nk-liste">${posten.length ? posten.map(p => `<div class="nk-p${p.umlagefaehig === false ? " nicht" : ""}" data-pe="${p.id}" role="button" tabindex="0">
+            <div class="nk-p-tx"><div class="nk-p-n">${esc(p.art)}</div><div class="nk-p-m">${esc([nkSchText(p.schluessel), p.umlagefaehig === false ? "nicht umlagefähig" : "", p.strom ? "Teil des Stromabschlags" : ""].filter(Boolean).join(" · "))}</div></div>
+            <span class="add-btn">Bearbeiten</span></div>`).join("") : `<div class="note">Noch keine Kostenart für ${jahr}.</div>`}</div>
+        <div class="nk-btns">
+          <button type="button" class="add-btn" id="nkeNeu">+ Kostenart</button>
+          ${posten.length ? "" : `<button type="button" class="add-btn" id="nkeVorlage">Vorlage übernehmen</button><button type="button" class="add-btn" id="nkeVorjahr">Aus ${jahr - 1} übernehmen</button>`}
+        </div>
+        ${efTitel("Angaben je Einheit")}
+        ${r.zeilen.length ? `<div class="eq-nk-tab">
+          <div class="eq-nk-kopf eq-nk-vier"><div>Einheit</div><div>Fläche</div><div>Personen</div><div>Mietzeit</div></div>
+          ${r.zeilen.map((z, i) => { const u = z.u, M = z.mieter;
+            const zeit = !M ? "frei" : M.von > r.von ? "ab " + nkTagMonat(M.von) + (z.vormieter ? ", davor " + (z.vormieter.name || "Vormieter") : ", davor leer") : "ganzer Zeitraum";
+            return `<div class="eq-nk-z eq-nk-vier nk-t-row" data-nke-eh="${i}" role="button" tabindex="0">
+              <div class="eq-nk-n">${esc(u.wohnung || "Einheit")}<small>${u.status === "vermietet" ? esc(u.mieter || "ohne Namen") : "frei"}</small></div>
+              <div class="eq-nk-c" data-l="Fläche">${Number(u.flaeche) > 0 ? qm(u.flaeche) : `<span class="eq-marke achtung">fehlt</span>`}</div>
+              <div class="eq-nk-c" data-l="Personen">${Number(u.personen) > 0 ? Number(u.personen) : u.status === "vermietet" ? `1 <small>angenommen</small>` : "—"}</div>
+              <div class="eq-nk-c" data-l="Mietzeit">${esc(zeit)}</div></div>`; }).join("")}</div>
+          <div class="note" style="margin-top:8px">Einheit antippen für Vormieter, Zählernummern und tatsächlich gezahlte Vorauszahlungen. Das Einzugsdatum zählt tagesgenau.</div>` : `<div class="note">Noch keine Einheit angelegt.</div>`}
+        ${efTitel("Abrechnung als PDF")}
+        <div class="nk-p eq-nk-fest" id="nkeBrief" role="button" tabindex="0">
+          <div class="nk-p-tx"><div class="nk-p-n">Briefkopf und Fußzeile</div><div class="nk-p-m">Logo, Absender, Bankverbindung – gilt für alle Objekte</div></div>
+          <span class="add-btn">Ändern</span></div>
+        ${efTitel("Jahr löschen")}
+        <div class="eq-nk-loeschen">
+          <div class="note">Löscht alle Kostenarten, Rechnungsbeträge und Angaben der Abrechnung ${jahr} für ${esc(s.name)}. Hochgeladene Belege bleiben unter „Dokumente“ erhalten.</div>
+          <button type="button" class="ef-del" id="nkeLoeschen">Nebenkosten ${jahr} löschen</button>
+        </div>`;
+      const taste = (n, tun) => { if (!n) return; n.onclick = tun; n.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat && e.target === n) { e.preventDefault(); tun(); } }; };
+      body.querySelector("#nkeZurueck").onclick = () => openNkAbrechnung(objektMitId(s._id) || s, jahr);
+      taste(body.querySelector("#nkeAngaben"), () => openNkAngaben(s, jahr, cfg));
+      taste(body.querySelector("#nkeBrief"), () => openBriefkopf(zurueck));
+      body.querySelectorAll("[data-pe]").forEach(n => taste(n, () => openNkPosten(s, jahr, posten.find(x => x.id === n.dataset.pe))));
+      body.querySelectorAll("[data-nke-eh]").forEach(n => taste(n, () => openNkEinheitAngaben(s, jahr, r.zeilen[Number(n.dataset.nkeEh)].u, cfg)));
+      body.querySelector("#nkeNeu").onclick = () => openNkPosten(s, jahr, null);
+      const schreibbar = () => { if (istGesperrt()) { openUpgradeSheet("gesperrt"); return false; } return pruefeModul("nebenkosten"); };
+      const vl = body.querySelector("#nkeVorlage");
+      if (vl) vl.onclick = async () => {
+        if (!schreibbar()) return; vl.disabled = true;
+        const { error } = await window.sb.from("nebenkosten").insert(NK_VORLAGE.map(v => ({ objekt_id: s._id, jahr, art: v.art, betrag: 0, schluessel: v.schluessel, umlagefaehig: true })));
+        if (error) { vl.disabled = false; showToast(window.fehlerText(error)); return; }
+        showToast("Vorlage übernommen."); zeichne();
+      };
+      const vj = body.querySelector("#nkeVorjahr");
+      if (vj) vj.onclick = async () => {
+        if (!schreibbar()) return; vj.disabled = true;
+        try { const alt = await ladeNebenkosten(s._id, jahr - 1); if (!alt.length) { showToast("Für " + (jahr - 1) + " gibt es keine Kostenarten."); vj.disabled = false; return; }
+          await nkKostenartenKopieren(s, alt, jahr); showToast("Kostenarten aus " + (jahr - 1) + " übernommen – ohne Beträge."); zeichne(); }
+        catch (e) { vj.disabled = false; showToast(window.fehlerText(e)); }
+      };
+      const lo = body.querySelector("#nkeLoeschen");
+      lo.onclick = async () => {
+        if (!schreibbar()) return;
+        if (lo.dataset.sicher !== "1") {
+          lo.dataset.sicher = "1"; lo.classList.add("armed"); lo.textContent = "Wirklich alles aus " + jahr + " löschen?";
+          setTimeout(() => { if (lo.isConnected && lo.dataset.sicher === "1") { lo.dataset.sicher = ""; lo.classList.remove("armed"); lo.textContent = "Nebenkosten " + jahr + " löschen"; } }, 5000);
+          return;
+        }
+        lo.disabled = true; lo.textContent = "Wird gelöscht…";
+        try {
+          const { error: e1 } = await window.sb.from("nebenkosten").delete().eq("objekt_id", s._id).eq("jahr", jahr);
+          if (e1) throw e1;
+          try { await window.sb.from("nk_abrechnungen").delete().eq("objekt_id", s._id).eq("jahr", jahr); } catch (_) {}
+          dokNeuLaden(s._id);
+          showToast("Nebenkosten " + jahr + " gelöscht.");
+          openNkAbrechnung(objektMitId(s._id) || s, null);
+        } catch (e) { lo.disabled = false; lo.textContent = "Nebenkosten " + jahr + " löschen"; showToast(window.fehlerText(e)); }
+      };
+    };
+    zeichne();
+  }
+
   // Zeitraum, Briefdatum und Anschrift des Objekts für die Abrechnung
   function openNkAngaben(s, jahr, cfg) {
     if (!pruefeModul("nebenkosten")) return;
@@ -4028,7 +4167,7 @@
       if (w.von > w.bis) throw Object.assign(new Error("zeit"), { eqText: "Der Zeitraum endet vor seinem Beginn. Bitte prüf die Daten." });
       await speichereNkAbrechnung(s._id, cfg, { von: w.von, bis: w.bis, briefdatum: w.briefdatum || null,
         daten: { anschrift: { strasse: text(w.strasse) || "", ort: text(w.ort) || "" } } });
-    }, null, null, () => { showToast("Gespeichert."); openNkAbrechnung(objektMitId(s._id) || s, jahr, 2); });
+    }, null, null, () => { showToast("Gespeichert."); if (s.istProjekt) openNkAbrechnung(objektMitId(s._id) || s, jahr, 2); else openNkEinstellungen(objektMitId(s._id) || s, jahr); });
   }
 
   // Angaben einer Einheit für die Abrechnung: Vormieter, Zähler, tatsächlich gezahlte Vorauszahlungen
@@ -4074,7 +4213,7 @@
         : { typ: "leer" };
       const alle = Object.assign({}, cfg.daten.einheiten || {}); alle[u._id] = n;
       await speichereNkAbrechnung(s._id, cfg, { daten: { einheiten: alle } });
-    }, null, null, () => { showToast("Gespeichert."); openNkAbrechnung(objektMitId(s._id) || s, jahr, 2); });
+    }, null, null, () => { showToast("Gespeichert."); if (s.istProjekt) openNkAbrechnung(objektMitId(s._id) || s, jahr, 2); else openNkEinstellungen(objektMitId(s._id) || s, jahr); });
   }
 
   // Eine Kostenart anlegen oder bearbeiten – mit Rechnungen und (bei Verbrauch) Werten je Einheit.
@@ -4531,7 +4670,7 @@
       ? `<div class="eq-rn-liste">${g.rechnungen.map(r => `
           <div class="eq-rn" data-rechnung="${r.id}" role="button" tabindex="0">
             <div class="eq-rn-tx"><div class="eq-rn-n">${esc(r.bezeichnung || r.beleg || "Rechnung")}</div>
-              <div class="eq-rn-d">${esc([datum(r.datum), r.bezeichnung && r.beleg ? r.beleg : ""].filter(Boolean).join(" · "))}</div></div>
+              <div class="eq-rn-d">${esc([datum(r.datum), r.bezeichnung && r.beleg ? r.beleg : ""].filter(Boolean).join(" · "))} <span class="eq-rn-beleg" data-beleg-for="${r.id}"></span></div></div>
             <div class="eq-rn-b">${eur(Number(r.betrag) || 0)}</div>
             <div class="eq-rn-s">${r.bezahlt
               ? `<span class="eq-marke gut">bezahlt</span>`
@@ -4566,6 +4705,8 @@
         ${wert("Noch nicht abgerechnet", eur(g.restBudget), "vom Angebot")}
       </div>
       ${ueberAngebot ? `<div class="gw-hinweis warn">Die Rechnungen liegen ${eur(g.diff)} über dem Angebot.</div>` : ""}
+      ${efTitel("Angebote")}
+      <div id="hwAngebote"><div class="note">Wird geladen…</div></div>
       ${efTitel("Rechnungen")}
       ${rechnungen}
       <button type="button" class="eq-btn eq-breit" id="addRn">+ Rechnung erfassen</button>
@@ -4579,11 +4720,12 @@
     const unter = [g.gewerk, s.name, g.auftrag_am ? "Auftrag vom " + dateDE(g.auftrag_am) : ""].filter(Boolean).join(" · ");
     const sheet = openSheet(g.name || "Handwerker", unter, (hatModul() ? "" : `<div class="gw-hinweis" style="margin:0 0 14px">${NUR_LESEN}</div>`) + body);
     sheet.querySelector("#addRn").onclick = () => openRechnungEdit(s, g, null, true);
+    hwDokFuellen(sheet, s, g);
     sheet.querySelector("#gwEdit").onclick = () => openGewerkEdit(s, g, false);
     sheet.querySelector("#gwFortschritt").onclick = () => openGewerkEdit(s, g, false, { feld: "fortschritt" });
     sheet.querySelectorAll("[data-rechnung]").forEach(n => {
       const oeffnen = () => openRechnungEdit(s, g, g.rechnungen.find(x => x.id === n.dataset.rechnung), false);
-      n.onclick = (e) => { if (e.target.closest("button")) return; oeffnen(); };
+      n.onclick = (e) => { if (e.target.closest("button, a")) return; oeffnen(); };
       n.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === n && !e.repeat) { e.preventDefault(); oeffnen(); } };
     });
     // Offene Rechnung in einem Schritt als bezahlt vermerken
@@ -4642,37 +4784,6 @@
       neu ? null : async () => { await window.loescheGewerk(g.id); },
       "Handwerker mit allen Rechnungen löschen?",
       neu ? null : () => { showToast("Gespeichert."); hwZurueck(s, g.id); });
-  }
-
-  // Rechnung erfassen oder bearbeiten: erst das Nötige (Betrag, bezahlt?, Datum), dann das Freiwillige
-  function openRechnungEdit(s, g, r, neu) {
-    if (!pruefeModul("gewerke")) return;
-    const heute = new Date().toISOString().slice(0, 10);
-    const body = `
-      ${ef("Betrag", "betrag", r ? (r.betrag ?? "") : "", "number",
-        { pflicht: true, minus: true, einheit: "€", hinweis: "Brutto laut Rechnung. Eine Gutschrift trägst du mit Minus ein." })}
-      ${efSel("Schon bezahlt?", "bezahlt", r && r.bezahlt ? "1" : "0",
-        [{ v: "0", t: "nein, noch offen" }, { v: "1", t: "ja, bezahlt" }])}
-      ${ef("Rechnungsdatum", "datum", r ? (r.datum || "") : heute, "date")}
-      ${efTitel("Freiwillig")}
-      ${ef("Bezeichnung", "bezeichnung", r ? (r.bezeichnung || "") : "", "text",
-        { platzhalter: "z. B. Abschlag 1 oder Schlussrechnung" })}
-      ${ef("Belegnummer", "beleg", r ? (r.beleg || "") : "", "text",
-        { platzhalter: "z. B. AR-2026-081" })}
-      ${efAktionen({ loeschen: neu ? null : "Rechnung löschen" })}`;
-    const sheet = openSheet(neu ? "Rechnung erfassen" : "Rechnung bearbeiten", g.name, body);
-    const bauen = (w) => ({
-      beleg: text(w.beleg),
-      bezeichnung: text(w.bezeichnung),
-      betrag: zahl(w.betrag) || 0,
-      datum: text(w.datum),
-      bezahlt: w.bezahlt === "1"
-    });
-    efBind(sheet,
-      async (w) => neu ? await window.neueRechnung(g.id, bauen(w)) : await window.speichereRechnung(r.id, bauen(w)),
-      neu ? null : async () => { await window.loescheRechnung(r.id); },
-      "Rechnung löschen?",
-      () => { showToast("Gespeichert."); hwZurueck(s, g.id); });
   }
 
   /* ================= TOOLS: RECHNER & WISSEN ================= */
@@ -8633,6 +8744,44 @@
   }
 
   // Karte auf der Objektseite: Links, Auswertung des laufenden Jahres, die letzten Einsätze
+  // v=96: Grafik der Zeiterfassung wie auf der Mitarbeiterseite – Ring „bezahlt / noch offen“ und Säulen je Monat
+  // (bezahlt voll, offen gestreift). Antippen einer Säule zeigt den Monat in Worten.
+  function zeitKontoGrafik(d, jahr) {
+    const liste = d.eintraege.filter(e => String(e.tag).slice(0, 4) === String(jahr));
+    const mon = Array.from({ length: 12 }, () => ({ bez: 0, offen: 0, n: 0, kosten: 0 }));
+    liste.forEach(e => { const m = mon[Number(String(e.tag).slice(5, 7)) - 1]; if (!m) return; const h = zeitStd(e); if (e.bezahlt_am) m.bez += h; else m.offen += h; m.n++; m.kosten += zeitKosten(e); });
+    const bez = mon.reduce((a, m) => a + m.bez, 0), offen = mon.reduce((a, m) => a + m.offen, 0), ges = bez + offen;
+    if (!(ges > 0)) return "";
+    const R = 34, U = 2 * Math.PI * R, lb = bez / ges * U;
+    const max = Math.max(...mon.map(m => m.bez + m.offen), 0.01), akt = new Date().getFullYear() === jahr ? new Date().getMonth() : -1;
+    const MN = Array.from({ length: 12 }, (_, i) => new Date(jahr, i, 1).toLocaleDateString(LOC, { month: "narrow" }));
+    return `<div class="eq-zk">
+      <div class="eq-zk-ring" role="img" aria-label="${esc(stdText(ges) + " im Jahr " + jahr + ", davon " + stdText(bez) + " bezahlt und " + stdText(offen) + " noch offen")}">
+        <svg viewBox="0 0 84 84" aria-hidden="true"><circle class="eq-zk-r0" cx="42" cy="42" r="${R}"/>
+          <circle class="eq-zk-rb" cx="42" cy="42" r="${R}" stroke-dasharray="${lb.toFixed(2)} ${(U - lb).toFixed(2)}" transform="rotate(-90 42 42)"/>
+          ${offen > 0 ? `<circle class="eq-zk-ro" cx="42" cy="42" r="${R}" stroke-dasharray="${(U - lb).toFixed(2)} ${lb.toFixed(2)}" stroke-dashoffset="${(-lb).toFixed(2)}" transform="rotate(-90 42 42)"/>` : ""}</svg>
+        <div class="eq-zk-mitte"><b>${esc(zahlKurz(rund2(ges)))}</b><span>Std. ${jahr}</span></div>
+      </div>
+      <div class="eq-zk-rechts">
+        <div class="eq-zk-leg"><span><i class="b"></i>bezahlt ${esc(stdText(bez))}</span><span><i class="o"></i>noch offen ${esc(stdText(offen))}</span></div>
+        <div class="eq-zk-mon" role="group" aria-label="Stunden je Monat ${jahr}">${mon.map((m, i) => `<button type="button" class="eq-zk-s${i === akt ? " an" : ""}" data-zk-m="${i}" aria-label="${esc(new Date(jahr, i, 1).toLocaleDateString(LOC, { month: "long" }) + ": " + stdText(m.bez + m.offen) + (m.offen > 0 ? ", davon " + stdText(m.offen) + " offen" : ""))}">
+            <span class="eq-zk-sf"><i class="o" style="height:${(m.offen / max * 100).toFixed(1)}%"></i><i class="b" style="height:${(m.bez / max * 100).toFixed(1)}%"></i></span><small>${esc(MN[i])}</small></button>`).join("")}</div>
+        <div class="eq-zk-info" aria-live="polite" data-zk-info></div>
+      </div>
+    </div>`;
+  }
+  function zeitKontoVerdrahten(host, d, jahr) {
+    const info = host.querySelector("[data-zk-info]"); if (!info) return;
+    const liste = d.eintraege.filter(e => String(e.tag).slice(0, 4) === String(jahr));
+    const zeige = (i) => {
+      const l = liste.filter(e => Number(String(e.tag).slice(5, 7)) - 1 === i), h = l.reduce((a, e) => a + zeitStd(e), 0), o = l.filter(e => !e.bezahlt_am).reduce((a, e) => a + zeitStd(e), 0);
+      host.querySelectorAll("[data-zk-m]").forEach(b => b.classList.toggle("wahl", Number(b.dataset.zkM) === i));
+      info.textContent = new Date(jahr, i, 1).toLocaleDateString(LOC, { month: "long" }) + ": " + (l.length ? stdText(h) + " · " + mehrzahl(l.length, "Einsatz", "Einsätze") + (o > 0 ? " · " + stdText(o) + " noch offen" : " · alles bezahlt") : "keine Einsätze");
+    };
+    host.querySelectorAll("[data-zk-m]").forEach(b => b.onclick = () => zeige(Number(b.dataset.zkM)));
+    const akt = new Date().getFullYear() === jahr ? new Date().getMonth() : 11; zeige(akt);
+  }
+
   function zeitenKarte(s) {
     const jahr = new Date().getFullYear();
     const karte = el(`<div class="card eq-zeit">
@@ -8672,6 +8821,7 @@
           <div class="eq-zustand-t">${a.offen === 1 ? "Ein Einsatz ist" : a.offen + " Einsätze sind"} noch nicht eingeordnet</div>
           <div class="eq-zustand-d">Entscheide, ob ${a.offen === 1 ? "er" : "sie"} auf die Mieter umgelegt ${a.offen === 1 ? "wird" : "werden"}.</div></div>
           <button type="button" class="eq-btn" id="zeitOffen">Jetzt einordnen</button></div>` : ""}
+        ${zeitKontoGrafik(d, jahr)}
         <div class="eq-werte">
           ${wert("Stunden " + jahr, stdText(a.std), mehrzahl(a.anzahl, "Einsatz", "Einsätze"))}
           ${wert("Kosten " + jahr, eur2(a.kosten), a.ohneSatz ? "bei " + mehrzahl(a.ohneSatz, "Einsatz", "Einsätzen") + " fehlt der Stundensatz" : "Stunden × Stundensatz")}
@@ -8685,6 +8835,7 @@
           <button type="button" class="add-btn" id="zeitHand">+ Einsatz von Hand</button>
           ${offenStd > 0 ? `<button type="button" class="add-btn" id="zeitBezahlt">Rechnung bezahlt melden</button>` : ""}
         </div>`;
+      zeitKontoVerdrahten(v, d, jahr);
       const zb = v.querySelector("#zeitBezahlt"); if (zb) zb.onclick = () => openZeitBezahlt(s, d, null);
       const zf = v.querySelector("#zeitFreigabe"); if (zf) zf.onclick = () => openZeitFreigabe(d.wartend, { objektId: s._id });
       v.querySelectorAll("[data-zl]").forEach(b => b.onclick = () => openZeitLink(s, d.links[Number(b.dataset.zl)]));
@@ -11855,12 +12006,14 @@
   // Rechnungen, Mietverträge und andere Belege je Objekt. Die Datei liegt im privaten Speicherordner „dokumente“
   // unter <Objekt-Kennung>/<Zufall>-<Dateiname>, die Angaben dazu in der Tabelle dokumente (16-dokumente.txt).
   // Geöffnet wird über einen zeitlich begrenzten Link (eine Stunde) – die Dateien sind nie öffentlich.
-  const DOK_ARTEN = [["rechnung", "Rechnung", "Rechnungen"], ["mietvertrag", "Mietvertrag", "Mietverträge"], ["sonstiges", "Sonstiges", "Sonstiges"]];
+  // v=96: Kategorien zum Filtern. „rechnung“ = Beleg der Nebenkosten, „handwerker“ = Rechnung eines Handwerkers.
+  const DOK_ARTEN = [["rechnung", "Nebenkosten-Rechnung", "Nebenkosten"], ["handwerker", "Handwerker-Rechnung", "Rechnungen"], ["angebot", "Angebot", "Angebote"],
+    ["mietvertrag", "Mietvertrag", "Mietverträge"], ["zeiterfassung", "Zeiterfassung", "Zeiterfassung"], ["sonstiges", "Sonstiges", "Sonstiges"]];
   const DOK_MAX = 15 * 1024 * 1024;
   const DOK_FEHLT = "Für Dokumente fehlt noch die Datenbank. Führ dafür 16-dokumente.txt im SQL-Editor aus.";
   const DOK_LINK_S = 3600;
   const dokCache = {};
-  const dokArt = (k) => (DOK_ARTEN.find(a => a[0] === k) || DOK_ARTEN[2]);
+  const dokArt = (k) => (DOK_ARTEN.find(a => a[0] === k) || DOK_ARTEN[DOK_ARTEN.length - 1]);
   const dokGroesse = (b) => !(b > 0) ? "" : b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)).toLocaleString(LOC) + " KB" : (Math.round(b / 1024 / 1024 * 10) / 10).toLocaleString(LOC) + " MB";
   const dokFehltTabelle = (e) => /dokumente|schema cache|does not exist|PGRST205|42P01/i.test(((e && e.message) || "") + " " + ((e && e.code) || ""));
   function dokTyp(d) {
@@ -11950,7 +12103,8 @@
   function dokumenteKarte(s) {
     if (s.istProjekt) return null;
     const karte = el(`<div class="card eq-dok">
-      <div class="card-h"><div><div class="card-t">Dokumente</div><div class="card-s">Rechnungen aus den Nebenkosten und Mietverträge der Wohnungen</div></div></div>
+      <div class="card-h"><div><div class="card-t">Dokumente</div><div class="card-s">Nebenkosten, Rechnungen und Angebote der Handwerker, Mietverträge, Zeiterfassung</div></div>
+        <button type="button" class="add-btn" id="dokNeu">+ Dokument</button></div>
       <div class="card-b" id="dokInhalt"><div class="note">Wird geladen…</div></div></div>`);
     let filter = "alle", alle = false;
     const zeichne = (c) => {
@@ -11958,7 +12112,7 @@
       if (c.fehlt) { v.innerHTML = `<div class="note">${esc(DOK_FEHLT)}</div>`; return; }
       if (c.fehler) { v.innerHTML = `<div class="note">Die Dokumente ließen sich gerade nicht laden. Lade die Seite neu.</div>`; return; }
       if (!c.liste.length) {
-        v.innerHTML = `<div class="eq-leer"><div>Noch keine Dokumente. Rechnungen legst du in den Nebenkosten bei der Kostenart ab, Mietverträge im Fenster der Wohnung. Hier siehst du dann alles an einem Ort – geschützt, nur deine Firma sieht es.</div></div>`;
+        v.innerHTML = `<div class="eq-leer"><div>Noch keine Dokumente. Belege der Nebenkosten legst du bei der Kostenart ab, Angebote und Rechnungen der Handwerker im Fenster des Handwerkers, Mietverträge im Fenster der Wohnung. Hier siehst du dann alles an einem Ort – geschützt, nur deine Firma sieht es.</div></div>`;
         return;
       }
       const zahl = (k) => c.liste.filter(d => d.art === k).length;
@@ -11976,6 +12130,7 @@
       dokZeilenVerdrahten(v, s, c);
     };
     ladeDokumente(s._id).then(zeichne);
+    karte.querySelector("#dokNeu").onclick = () => { if (istGesperrt()) { openUpgradeSheet("gesperrt"); return; } openDokument(s, null, { art: "sonstiges" }, () => route(s.id)); };
     return karte;
   }
 
@@ -11994,15 +12149,25 @@
           <span class="ef-l">Datei <span class="ef-req">*</span></span>
           <label class="eq-btn zweit eq-dok-knopf" for="dokDatei">Datei auswählen</label>
           <input type="file" id="dokDatei" class="eq-dok-input" accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.heic,.webp,.doc,.docx,.xls,.xlsx,.txt">
-          <div class="ef-h" id="dokGewaehlt">PDF, Foto, Word oder Excel – höchstens 15 MB. Am iPhone geht auch „Dokumente scannen“. Rechnungen erfasst du in den Nebenkosten.</div>
+          <div class="ef-h" id="dokGewaehlt">PDF, Foto, Word oder Excel – höchstens 15 MB. Am iPhone geht auch „Dokumente scannen“. Belege der Nebenkosten erfasst du bei der Kostenart, Rechnungen der Handwerker im Fenster des Handwerkers.</div>
         </div>`}
-      ${efSel("Art", "art", art0, DOK_ARTEN.filter(a => a[0] !== "rechnung" || art0 === "rechnung").map(a => ({ v: a[0], t: a[1] })))}
+      ${efSel("Art", "art", art0, DOK_ARTEN.filter(a => (a[0] !== "rechnung" && a[0] !== "handwerker") || art0 === a[0]).map(a => ({ v: a[0], t: a[1] })))}
       ${ef("Titel", "titel", d ? d.titel : (vor.titel || ""), "text", { platzhalter: "z. B. Rechnung Heizungswartung", hinweis: "Leer lassen: Dann gilt der Dateiname." })}
       ${efSel("Einheit", "einheit_id", d ? (d.einheit_id || "") : (vor.einheit_id || ""), [{ v: "", t: "ganzes Objekt" }].concat(einheiten.map(u => ({ v: u._id, t: (u.wohnung || "Einheit") + (u.mieter ? " · " + u.mieter : "") }))),
         { hinweis: "Beim Mietvertrag die Wohnung wählen – dann steht er auch im Fenster der Einheit." })}
       ${ef("Datum", "datum", d ? (d.datum || "") : "", "date", { hinweis: "Rechnungsdatum oder Datum der Unterschrift" })}
-      <div data-dok-nur="rechnung">
+      <div data-dok-nur="angebot handwerker">
+        ${efSel("Handwerker", "gewerk_id", d ? (d.gewerk_id || "") : (vor.gewerk_id || ""), [{ v: "", t: "– wählen –" }].concat(gewerkeVon(s).map(x => ({ v: x.id, t: x.name + (x.gewerk ? " · " + x.gewerk : "") }))),
+          { hinweis: gewerkeVon(s).length ? "Dann steht das Dokument auch im Fenster des Handwerkers." : "Leg den Handwerker zuerst im Modul „Handwerker“ an." })}
+      </div>
+      <div data-dok-nur="rechnung angebot handwerker">
         ${ef("Betrag", "betrag", d && d.betrag != null ? d.betrag : "", "number", { minus: true, einheit: "€" })}
+      </div>
+      <div data-dok-nur="angebot">
+        ${efSel("Angebot", "alternative", (d ? d.alternative : vor.alternative) ? "1" : "0", [{ v: "0", t: "gewähltes Angebot – der Auftrag" }, { v: "1", t: "Alternative zum Vergleich" }])}
+        ${d ? "" : efSel("Angebotssumme übernehmen?", "uebernehmen", "1", [{ v: "1", t: "ja – Betrag wird Angebotssumme des Handwerkers" }, { v: "0", t: "nein" }], { hinweis: "Nur beim gewählten Angebot." })}
+      </div>
+      <div data-dok-nur="rechnung">
         ${ef("Für das Jahr", "jahr", jahr0 || "", "number", { step: "1", min: 1900, max: 2200, hinweis: "Abrechnungsjahr der Nebenkosten" })}
         <div id="dokNkHost"></div>
       </div>
@@ -12011,7 +12176,7 @@
       ${efAktionen({ loeschen: d ? "Dokument löschen" : null })}`;
     const sheet = openSheet(d ? "Dokument" : "Dokument hochladen", nameOhneBruch(s.name), body);
     const artFeld = sheet.querySelector('[data-f="art"]'), jahrFeld = sheet.querySelector('[data-f="jahr"]'), titelFeld = sheet.querySelector('[data-f="titel"]');
-    const nurRechnung = () => { sheet.querySelectorAll("[data-dok-nur]").forEach(x => { x.hidden = artFeld.value !== x.dataset.dokNur; }); };
+    const nurRechnung = () => { sheet.querySelectorAll("[data-dok-nur]").forEach(x => { x.hidden = !x.dataset.dokNur.split(" ").includes(artFeld.value); }); };
     artFeld.addEventListener("change", () => { nurRechnung(); if (artFeld.value === "rechnung" && !jahrFeld.value) jahrFeld.value = new Date().getFullYear(); });
     nurRechnung();
     // Kostenart der Nebenkosten des gewählten Jahres (freiwillig)
@@ -12039,19 +12204,24 @@
     });
     const auf = sheet.querySelector("#dokAuf"); if (auf) auf.onclick = () => dokOeffnen(s._id, d);
     const fertig = (meldung) => () => { showToast(meldung); if (nachher) nachher(); };
+    let dokUebernehmen = null;
     efBind(sheet, async (w) => {
-      const art = w.art, rechnung = art === "rechnung";
+      const art = w.art, rechnung = art === "rechnung", hw = art === "angebot" || art === "handwerker";
+      if (hw && !w.gewerk_id) throw Object.assign(new Error("gewerk"), { eqText: "Bitte wähl den Handwerker aus." });
       const felder = {
         art, titel: (text(w.titel) || (d ? d.titel : "") || (datei && datei.files && datei.files[0] ? datei.files[0].name.replace(/\.[A-Za-z0-9]{1,5}$/, "") : "") || "Dokument").slice(0, 200),
         einheit_id: w.einheit_id || null, datum: w.datum || null,
-        betrag: rechnung ? zahl(w.betrag) : null,
+        betrag: rechnung || hw ? zahl(w.betrag) : null,
         jahr: rechnung && Math.round(Number(w.jahr)) > 1900 ? Math.round(Number(w.jahr)) : (w.datum && rechnung ? Number(String(w.datum).slice(0, 4)) : null),
         nebenkosten_id: rechnung && w.nebenkosten_id ? w.nebenkosten_id : null,
         notiz: text(w.notiz) || null
       };
+      // Spalten aus 21-dokumente-handwerker.txt nur mitschicken, wenn sie gebraucht werden
+      if (hw || (d && (d.gewerk_id || d.alternative))) { felder.gewerk_id = hw ? w.gewerk_id : null; felder.alternative = art === "angebot" && w.alternative === "1"; }
+      if (art === "angebot" && w.alternative !== "1" && w.uebernehmen === "1" && zahl(w.betrag) > 0 && !d) dokUebernehmen = { id: w.gewerk_id, betrag: zahl(w.betrag) };
       if (d) {
         const { error } = await window.sb.from("dokumente").update(felder).eq("id", d.id);
-        if (error) throw dokFehltTabelle(error) ? Object.assign(new Error("fehlt"), { eqText: DOK_FEHLT }) : error;
+        if (error) throw dokFehltTabelle(error) ? Object.assign(new Error("fehlt"), { eqText: DOK_FEHLT }) : dok21Fehlt(error) ? Object.assign(new Error("fehlt21"), { eqText: DOK21_FEHLT }) : error;
       } else {
         const f = datei && datei.files && datei.files[0];
         if (!f) throw Object.assign(new Error("datei"), { eqText: "Bitte wähl eine Datei aus." });
@@ -12068,9 +12238,10 @@
         const { error: e2 } = await window.sb.from("dokumente").insert({ ...felder, objekt_id: s._id, pfad, dateiname: f.name, mime: f.type || null, groesse: f.size });
         if (e2) {
           try { await window.sb.storage.from("dokumente").remove([pfad]); } catch (_) {}
-          throw dokFehltTabelle(e2) ? Object.assign(new Error("fehlt"), { eqText: DOK_FEHLT }) : e2;
+          throw dokFehltTabelle(e2) ? Object.assign(new Error("fehlt"), { eqText: DOK_FEHLT }) : dok21Fehlt(e2) ? Object.assign(new Error("fehlt21"), { eqText: DOK21_FEHLT }) : e2;
         }
       }
+      if (dokUebernehmen) { try { await window.speichereGewerk(dokUebernehmen.id, { angebot: dokUebernehmen.betrag }); await window.nachSpeichern(); } catch (_) {} }
       dokNeuLaden(s._id);
     }, d ? async () => {
       const { error } = await window.sb.from("dokumente").delete().eq("id", d.id);
@@ -12190,7 +12361,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=96";
+      sc.src = "./pdf-lib.min.js?v=97";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -12848,6 +13019,142 @@
         if (rest.length) openZeitFreigabe(rest, opt); else { try { refreshView(); } catch (_) {} if (opt.danach) setTimeout(opt.danach, 350); }
       } });
     });
+  }
+
+  /* ================= DOKUMENTE FÜR HANDWERKER (v=96, 21-dokumente-handwerker.txt) ================= */
+  const DOK21_FEHLT = "Für Angebote und Belege der Handwerker fehlt noch die Datenbank. Führ dafür 21-dokumente-handwerker.txt im SQL-Editor aus.";
+  const dok21Fehlt = (e) => /dokumente_art_check|gewerk_id|rechnung_id|alternative|42703|23514|schema cache/i.test(((e && e.message) || "") + " " + ((e && e.code) || ""));
+  // Datei hochladen und Dokument anlegen. felder = Spalten der Tabelle dokumente (ohne Pfad und Datei).
+  async function dokDateiSpeichern(s, f, felder) {
+    if (f.size > DOK_MAX) throw Object.assign(new Error("gross"), { eqText: "Die Datei ist größer als 15 MB. Verkleinere sie (z. B. als PDF speichern) und versuch es noch einmal." });
+    const pfad = s._id + "/" + dokZufall() + "-" + dokSicher(f.name);
+    const { error: e1 } = await window.sb.storage.from("dokumente").upload(pfad, f, { contentType: f.type || "application/octet-stream", upsert: false });
+    if (e1) {
+      const m = String(e1.message || e1.error || "");
+      if (/bucket.*not.*found|not found/i.test(m)) throw Object.assign(new Error("fehlt"), { eqText: DOK_FEHLT });
+      if (/mime|type/i.test(m)) throw Object.assign(new Error("typ"), { eqText: "Diese Dateiart geht nicht. Erlaubt sind PDF, Fotos, Word, Excel und Text." });
+      if (/size|large|exceed/i.test(m)) throw Object.assign(new Error("gross"), { eqText: "Die Datei ist zu groß (höchstens 15 MB)." });
+      throw e1;
+    }
+    const { data, error: e2 } = await window.sb.from("dokumente").insert({ ...felder, objekt_id: s._id, pfad, dateiname: f.name, mime: f.type || null, groesse: f.size }).select("*").single();
+    if (e2) {
+      try { await window.sb.storage.from("dokumente").remove([pfad]); } catch (_) {}
+      throw dokFehltTabelle(e2) ? Object.assign(new Error("fehlt"), { eqText: DOK_FEHLT }) : dok21Fehlt(e2) ? Object.assign(new Error("fehlt21"), { eqText: DOK21_FEHLT }) : e2;
+    }
+    dokNeuLaden(s._id);
+    return data;
+  }
+
+  // Im Fenster eines Handwerkers: Angebote (gewählt und Alternativen) und Belege der Rechnungen
+  function hwDokFuellen(sheet, s, g) {
+    const host = sheet.querySelector("#hwAngebote"); if (!host) return;
+    const zurueck = () => hwZurueck(s, g.id);
+    ladeDokumente(s._id).then(c => {
+      if (!host.isConnected) return;
+      if (c.fehlt) { host.innerHTML = `<div class="note">${esc(DOK_FEHLT)}</div>`; return; }
+      const ang = c.liste.filter(d => d.art === "angebot" && d.gewerk_id === g.id);
+      const haupt = ang.filter(d => !d.alternative), alt = ang.filter(d => d.alternative);
+      const diff = (d) => { const b = Number(d.betrag); if (!(b > 0) || !(g.soll > 0)) return ""; const x = b - g.soll; return Math.abs(x) < 0.5 ? "gleich teuer" : eur(Math.abs(x)) + (x < 0 ? " günstiger" : " teurer"); };
+      const zeile = (d, istAlt) => `<div class="eq-hw-ang${istAlt ? " alt" : ""}">
+          ${dokZeile(s, d, c, { ohneArt: true })}
+          <div class="eq-hw-ang-f"><span class="eq-marke${istAlt ? "" : " gut"}">${istAlt ? "Alternative" : "Auftrag"}</span>${istAlt && diff(d) ? `<span>${esc(diff(d))}</span>` : ""}
+            ${istAlt ? `<button type="button" class="add-btn" data-ang-wahl="${esc(d.id)}">Dieses nehmen</button>` : ""}</div></div>`;
+      host.innerHTML = `${ang.length ? haupt.map(d => zeile(d, false)).join("") + alt.map(d => zeile(d, true)).join("")
+          : `<div class="note">Noch kein Angebot abgelegt. Lade das Angebot hoch – weitere kannst du als Alternative zum Vergleich ablegen.</div>`}
+        <button type="button" class="add-btn" id="hwAngNeu" style="margin-top:8px">+ Angebot hochladen</button>`;
+      dokZeilenVerdrahten(host, s, c, zurueck);
+      host.querySelector("#hwAngNeu").onclick = () => openDokument(s, null, { art: "angebot", gewerk_id: g.id, alternative: haupt.length > 0 }, zurueck);
+      host.querySelectorAll("[data-ang-wahl]").forEach(b => b.onclick = async () => {
+        if (istGesperrt()) { openUpgradeSheet("gesperrt"); return; }
+        if (!pruefeModul("gewerke")) return;
+        const d = ang.find(x => x.id === b.dataset.angWahl); if (!d) return;
+        if (b.dataset.sicher !== "1") { b.dataset.sicher = "1"; b.textContent = Number(d.betrag) > 0 ? "Angebotssumme " + eur(Number(d.betrag)) + " übernehmen?" : "Wirklich nehmen?"; return; }
+        b.disabled = true;
+        try {
+          for (const h of haupt) { const { error } = await window.sb.from("dokumente").update({ alternative: true }).eq("id", h.id); if (error) throw error; }
+          const { error } = await window.sb.from("dokumente").update({ alternative: false }).eq("id", d.id); if (error) throw error;
+          if (Number(d.betrag) > 0) await window.speichereGewerk(g.id, { angebot: Number(d.betrag) });
+          dokNeuLaden(s._id);
+          await window.nachSpeichern();
+          showToast("Gespeichert: Das Angebot ist jetzt der Auftrag.");
+          zurueck();
+        } catch (e) { b.disabled = false; showToast(dok21Fehlt(e) ? DOK21_FEHLT : window.fehlerText(e)); }
+      });
+      // Belege an den Rechnungen
+      sheet.querySelectorAll("[data-beleg-for]").forEach(sp => {
+        const d = c.liste.find(x => x.rechnung_id === sp.dataset.belegFor);
+        if (!d) return;
+        const url = c.urls && c.urls[d.pfad];
+        sp.innerHTML = `<a class="eq-rn-beleg-a" ${url ? `href="${esc(url)}" target="_blank" rel="noopener"` : `href="#"`} data-beleg-auf="${esc(d.id)}">Beleg öffnen</a>`;
+        sp.querySelector("a").addEventListener("click", (e) => { e.stopPropagation(); if (sp.querySelector("a").getAttribute("href") === "#" || Date.now() - c.zeit > 50 * 60e3) { e.preventDefault(); dokOeffnen(s._id, d); } });
+      });
+    });
+  }
+
+  // Rechnung eines Handwerkers erfassen oder bearbeiten – mit Beleg (PDF oder Foto) und „bezahlt“
+  function openRechnungEdit(s, g, r, neu) {
+    if (!pruefeModul("gewerke")) return;
+    const heute = new Date().toISOString().slice(0, 10);
+    const body = `
+      ${ef("Betrag", "betrag", r ? (r.betrag ?? "") : "", "number",
+        { pflicht: true, minus: true, einheit: "€", hinweis: "Brutto laut Rechnung. Eine Gutschrift trägst du mit Minus ein." })}
+      ${efSel("Schon bezahlt?", "bezahlt", r && r.bezahlt ? "1" : "0",
+        [{ v: "0", t: "nein, noch offen" }, { v: "1", t: "ja, bezahlt" }])}
+      ${ef("Rechnungsdatum", "datum", r ? (r.datum || "") : heute, "date")}
+      <div class="ef-row eq-dok-wahl" id="rnBelegBox">
+        <span class="ef-l">Beleg</span>
+        <div id="rnBelegDa"></div>
+        <label class="eq-btn zweit eq-dok-knopf" for="rnDatei">Rechnung hochladen</label>
+        <input type="file" id="rnDatei" class="eq-dok-input" accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.heic,.webp">
+        <div class="ef-h" id="rnGewaehlt">PDF oder Foto, höchstens 15 MB. Liegt danach auch unter „Dokumente“.</div>
+      </div>
+      ${efTitel("Freiwillig")}
+      ${ef("Bezeichnung", "bezeichnung", r ? (r.bezeichnung || "") : "", "text",
+        { platzhalter: "z. B. Abschlag 1 oder Schlussrechnung" })}
+      ${ef("Belegnummer", "beleg", r ? (r.beleg || "") : "", "text",
+        { platzhalter: "z. B. AR-2026-081" })}
+      ${efAktionen({ loeschen: neu ? null : "Rechnung löschen" })}`;
+    const sheet = openSheet(neu ? "Rechnung erfassen" : "Rechnung bearbeiten", g.name, body);
+    const datei = sheet.querySelector("#rnDatei");
+    datei.addEventListener("change", () => {
+      const f = datei.files && datei.files[0], h = sheet.querySelector("#rnGewaehlt");
+      if (!f) return;
+      h.textContent = f.name + " · " + dokGroesse(f.size) + (f.size > DOK_MAX ? " – zu groß, höchstens 15 MB" : "");
+      h.classList.toggle("bad", f.size > DOK_MAX);
+      sheet.querySelector(".eq-dok-knopf").textContent = "Andere Datei wählen";
+    });
+    if (r) ladeDokumente(s._id).then(c => {
+      const d = c.liste.find(x => x.rechnung_id === r.id), da = sheet.querySelector("#rnBelegDa");
+      if (!d || !da) return;
+      da.innerHTML = `<div class="eq-dok-datei"><span class="eq-dok-typ" data-typ="${esc(dokTyp(d))}">${esc(dokTyp(d))}</span><span class="eq-dok-tx"><b>${esc(d.dateiname || "Beleg")}</b><small>${esc(dokGroesse(d.groesse))}</small></span><button type="button" class="add-btn" id="rnBelegAuf">Öffnen</button></div>`;
+      da.querySelector("#rnBelegAuf").onclick = () => dokOeffnen(s._id, d);
+      sheet.querySelector(".eq-dok-knopf").textContent = "Neuen Beleg hochladen";
+    });
+    const bauen = (w) => ({ beleg: text(w.beleg), bezeichnung: text(w.bezeichnung), betrag: zahl(w.betrag) || 0, datum: text(w.datum), bezahlt: w.bezahlt === "1" });
+    let belegFehler = null;
+    efBind(sheet,
+      async (w) => {
+        const f = datei.files && datei.files[0];
+        if (f && f.size > DOK_MAX) throw Object.assign(new Error("gross"), { eqText: "Die Datei ist größer als 15 MB." });
+        let id = r ? r.id : null;
+        if (neu) {
+          const werte = bauen(w);
+          Object.keys(werte).forEach(k => { if (werte[k] === "" || werte[k] === undefined) werte[k] = null; });
+          const { data, error } = await window.sb.from("rechnungen").insert({ ...werte, gewerk_id: g.id }).select("id").single();
+          if (error) throw error;
+          id = data && data.id;
+        } else await window.speichereRechnung(r.id, bauen(w));
+        belegFehler = null;
+        if (f && id) {
+          try {
+            await dokDateiSpeichern(s, f, { art: "handwerker", gewerk_id: g.id, rechnung_id: id, betrag: zahl(w.betrag), datum: text(w.datum) || null,
+              titel: (text(w.bezeichnung) || "Rechnung " + (g.name || "Handwerker")).slice(0, 200) });
+          } catch (e) { belegFehler = (e && e.eqText) || window.fehlerText(e); }
+        }
+      },
+      neu ? null : async () => { await window.loescheRechnung(r.id); },
+      "Rechnung löschen?",
+      () => { showToast(belegFehler ? "Rechnung gespeichert, der Beleg nicht: " + belegFehler : "Gespeichert."); hwZurueck(s, g.id); });
   }
 
   /* ================= PROJEKTE ================= */
