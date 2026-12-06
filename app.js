@@ -4571,12 +4571,50 @@
   };
   const hwStufe = (g) => ampel(g.punkte, g.gezahlt > 0);
 
-  // Zwei Balken im selben Maßstab: oben Bezahlt, darunter Gebaut. Die Lücke dazwischen ist die Antwort.
+  // v=99: Angebot, Rechnungen und Baufortschritt auf einer Spur. Maßstab = Angebot (oder die Rechnungen, wenn sie
+  // darüber liegen). Voll = bezahlt, gestreift = in Rechnung gestellt und offen, Strich = gebaut (Wert nach Fortschritt).
   function hwBalken(g, kl) {
-    return `<div class="eq-hw-balken" role="img" aria-label="Bezahlt ${Math.round(g.quote)} Prozent, gebaut ${Math.round(g.fortschritt)} Prozent">
-      <div class="eq-hw-b"><span>Bezahlt</span><div class="gw-bar"><i class="${kl}" style="width:${Math.min(100, g.quote).toFixed(1)}%"></i></div><b>${proz(g.quote)}</b></div>
-      <div class="eq-hw-b"><span>Gebaut</span><div class="gw-bar"><i class="bau" style="width:${g.fortschritt}%"></i></div><b>${proz(g.fortschritt)}</b></div>
+    const basis = Math.max(g.soll, g.gestellt, 1), P = (v) => Math.max(0, Math.min(100, v / basis * 100));
+    const bez = P(g.gezahlt), off = Math.max(0, P(g.gestellt) - bez), ang = P(g.soll), geb = P(g.freigegeben);
+    const ueber = g.gestellt > g.soll + 0.5 && g.soll > 0;
+    return `<div class="eq-hw-abgl${g.status === "fertig" ? " fertig" : ""}" role="img" aria-label="${esc("Angebot " + eur(g.soll) + ", abgerechnet " + eur(g.gestellt) + ", davon bezahlt " + eur(g.gezahlt) + ", gebaut " + proz(g.fortschritt) + " gleich " + eur(g.freigegeben))}">
+      <div class="eq-hw-spur">
+        <i class="bez" style="width:${bez.toFixed(1)}%"></i>
+        ${off > 0.2 ? `<i class="off" style="left:${bez.toFixed(1)}%;width:${off.toFixed(1)}%"></i>` : ""}
+        ${ueber ? `<i class="ueb" style="left:${ang.toFixed(1)}%;width:${(100 - ang).toFixed(1)}%"></i><b class="ang" style="left:${ang.toFixed(1)}%"></b>` : ""}
+        <b class="geb${geb > 80 ? " rechts" : geb < 20 ? " links" : ""}" style="left:${geb.toFixed(1)}%"><span>gebaut ${esc(proz(g.fortschritt))}</span></b>
+      </div>
+      <div class="eq-hw-leg">
+        <span><i class="bez"></i>bezahlt ${esc(eur(g.gezahlt))}</span>
+        ${g.offenRn > 0.5 ? `<span><i class="off"></i>offen ${esc(eur(g.offenRn))}</span>` : ""}
+        <span><i class="geb"></i>gebaut ${esc(eur(g.freigegeben))}</span>
+        <span>Angebot ${esc(eur(g.soll))}</span>
+      </div>
+      <div class="eq-hw-satz">${esc(hwAbgleichSatz(g))}</div>
     </div>`;
+  }
+  function hwAbgleichSatz(g) {
+    const ueber = g.soll > 0 && g.gestellt > g.soll + 0.5 ? " Die Rechnungen liegen " + eur(g.gestellt - g.soll) + " über dem Angebot." : "";
+    if (g.status === "fertig") {
+      if (g.offenRn > 0.5) return "Abgeschlossen – " + eur(g.offenRn) + " sind noch nicht bezahlt." + ueber;
+      if (!g.soll) return "Abgeschlossen – " + eur(g.gestellt) + " abgerechnet.";
+      return "Abgeschlossen – " + eur(g.gestellt) + " abgerechnet" + (g.gestellt <= g.soll ? ", " + eur(g.soll - g.gestellt) + " unter dem Angebot." : ".") + ueber;
+    }
+    if (!g.gestellt) return g.fortschritt > 0 ? "Gebaut sind " + proz(g.fortschritt) + ", abgerechnet ist noch nichts." : "Noch keine Rechnung und kein Baufortschritt.";
+    const d = g.gestellt - g.freigegeben, tol = Math.max(0.05 * g.soll, 100);
+    if (d > tol) return "Abgerechnet ist mehr als gebaut: " + eur(d) + " in Rechnung gestellt, für die noch keine Leistung steht." + ueber;
+    if (d < -tol) return "Gebaut ist mehr als abgerechnet: etwa " + eur(-d) + " können noch in Rechnung kommen." + ueber;
+    return "Rechnungen und Baufortschritt passen zusammen." + ueber;
+  }
+  // Abschließen oder wieder öffnen (Fenster des Handwerkers)
+  async function hwAbschliessen(s, g, an, knopf) {
+    if (istGesperrt()) { openUpgradeSheet("gesperrt"); return; }
+    if (!pruefeModul("gewerke")) return;
+    if (knopf) knopf.disabled = true;
+    try { await window.speichereGewerk(g.id, an ? { status: "fertig", fortschritt: 100 } : { status: "laufend" }); await window.nachSpeichern(); }
+    catch (e) { if (knopf) knopf.disabled = false; showToast(window.fehlerText(e)); return; }
+    showToast(an ? "Gespeichert: " + g.name + " ist abgeschlossen." : "Gespeichert: wieder in Arbeit.");
+    hwZurueck(s, g.id);
   }
 
   // Zustand über alle Handwerker eines Objekts, in einem Satz
@@ -4634,10 +4672,11 @@
       const fuss = [eur(g.gezahlt) + " bezahlt von " + eur(g.soll),
         g.vorleistung > 0 && kl !== "gut" ? eur(g.vorleistung) + " im Voraus" : "",
         g.offenRn > 0 ? eur(g.offenRn) + " in offenen Rechnungen" : ""].filter(Boolean).join(" · ");
-      return `<div class="eq-hw ${kl}" data-gewerk="${g.id}" role="button" tabindex="0">
+      const fertig = g.status === "fertig";
+      return `<div class="eq-hw ${kl}${fertig ? " eq-hw-fertig" : ""}" data-gewerk="${g.id}" role="button" tabindex="0">
         <div class="eq-hw-kopf">
-          <div class="eq-hw-n">${esc(g.name)}<small>${esc(g.gewerk || "Handwerker")}</small></div>
-          <span class="eq-marke${a.marke}">${a.wort}</span>
+          <div class="eq-hw-n">${fertig ? `<span class="eq-hw-haken" aria-hidden="true">✓</span>` : ""}${esc(g.name)}<small>${esc(g.gewerk || "Handwerker")}</small></div>
+          ${fertig ? `<span class="eq-marke gut">abgeschlossen</span>` : `<span class="eq-marke${a.marke}">${a.wort}</span>`}
         </div>
         ${hwBalken(g, kl)}
         <div class="eq-hw-fuss">${esc(fuss)}</div>
@@ -4660,6 +4699,7 @@
           ${wert("Bezahlt", eur(gezahlt), proz(quote) + " der Angebote")}
           ${wert("Gebaut im Schnitt", proz(fortschritt), "nach Auftragswert gewichtet")}
           ${wert("Im Voraus bezahlt", eur(vorleistung), vorleistung > 0 ? "mehr bezahlt als gebaut" : "nichts")}
+          ${wert("Abgeschlossen", gw.filter(g => g.status === "fertig").length + " von " + gw.length, "Handwerker")}
         </div>
       </div></div>`);
     karte.querySelector("#addGewerk").onclick = () => openGewerkEdit(s, null, true);
@@ -4711,11 +4751,13 @@
     schritte.push({ ok: true, t: "Die letzte Zahlung erst nach der Abnahme leisten" });
 
     const ueberAngebot = g.diff > 0 && g.soll > 0;
+    if (g.status === "fertig") { titel = "Abgeschlossen"; text = hwAbgleichSatz(g); }
     const body = `
-      <div class="eq-zustand${a.zustand}"><div class="eq-zustand-tx">
-        <div class="eq-zustand-t">${esc(titel)}</div><div class="eq-zustand-d">${esc(text)}</div></div></div>
+      <div class="eq-zustand${g.status === "fertig" ? (g.offenRn > 0.5 ? " achtung" : " gut") : a.zustand}"><div class="eq-zustand-tx">
+        <div class="eq-zustand-t">${g.status === "fertig" ? "✓ " : ""}${esc(titel)}</div><div class="eq-zustand-d">${esc(text)}</div></div></div>
       <div class="eq-hw-gross">${hwBalken(g, kl)}
-        <button type="button" class="add-btn" id="gwFortschritt">Baufortschritt ändern</button></div>
+        <div class="eq-hw-knoepfe"><button type="button" class="add-btn" id="gwFortschritt">Baufortschritt ändern</button>
+          ${g.status === "fertig" ? `<button type="button" class="add-btn" id="gwOeffnen">Wieder öffnen</button>` : `<button type="button" class="eq-btn zweit" id="gwFertig">Als abgeschlossen markieren</button>`}</div></div>
       <div class="eq-werte" style="margin-bottom:8px">
         ${wert("Angebot", eur(g.soll))}
         ${wert("Bezahlt", eur(g.gezahlt), proz(g.quote) + " des Angebots")}
@@ -4743,6 +4785,7 @@
     hwDokFuellen(sheet, s, g);
     sheet.querySelector("#gwEdit").onclick = () => openGewerkEdit(s, g, false);
     sheet.querySelector("#gwFortschritt").onclick = () => openGewerkEdit(s, g, false, { feld: "fortschritt" });
+    { const bf = sheet.querySelector("#gwFertig"); if (bf) bf.onclick = () => hwAbschliessen(s, g, true, bf); const bo = sheet.querySelector("#gwOeffnen"); if (bo) bo.onclick = () => hwAbschliessen(s, g, false, bo); }
     sheet.querySelectorAll("[data-rechnung]").forEach(n => {
       const oeffnen = () => openRechnungEdit(s, g, g.rechnungen.find(x => x.id === n.dataset.rechnung), false);
       n.onclick = (e) => { if (e.target.closest("button, a")) return; oeffnen(); };
@@ -12388,7 +12431,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=99";
+      sc.src = "./pdf-lib.min.js?v=100";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13149,7 +13192,9 @@
       h.textContent = f.name + " · " + dokGroesse(f.size) + (f.size > DOK_MAX ? " – zu groß, höchstens 15 MB" : "");
       h.classList.toggle("bad", f.size > DOK_MAX);
       sheet.querySelector(".eq-dok-knopf").textContent = "Andere Datei wählen";
-      if (f.size <= DOK_MAX) belegVorschlag(sheet, f, { betrag: "betrag", datum: "datum", nummer: "beleg", firma: "bezeichnung", firmaMit: (x, alt) => alt.trim() || x.firma }, "#rnBelegBox");   // v=98
+      if (f.size <= DOK_MAX) belegVorschlag(sheet, f, { betrag: "betrag", datum: "datum", nummer: "beleg", firma: "bezeichnung",
+        firmaMit: (x, alt) => alt.trim() || (x.teil && x.teil.typ ? (x.teil.typ === "schluss" ? "Schlussrechnung" : "Abschlag" + (x.teil.nr ? " " + x.teil.nr : "")) : x.firma),
+        abgleich: () => ({ g, bisher: g.rechnungen.filter(x => !r || x.id !== r.id) }), gewerkAenderung: (a) => { gwAenderung = a; } }, "#rnBelegBox");   // v=99
     });
     if (r) ladeDokumente(s._id).then(c => {
       const d = c.liste.find(x => x.rechnung_id === r.id), da = sheet.querySelector("#rnBelegDa");
@@ -13159,7 +13204,7 @@
       sheet.querySelector(".eq-dok-knopf").textContent = "Neuen Beleg hochladen";
     });
     const bauen = (w) => ({ beleg: text(w.beleg), bezeichnung: text(w.bezeichnung), betrag: zahl(w.betrag) || 0, datum: text(w.datum), bezahlt: w.bezahlt === "1" });
-    let belegFehler = null;
+    let belegFehler = null, gwAenderung = null;
     efBind(sheet,
       async (w) => {
         const f = datei.files && datei.files[0];
@@ -13179,6 +13224,7 @@
               titel: (text(w.bezeichnung) || "Rechnung " + (g.name || "Handwerker")).slice(0, 200) });
           } catch (e) { belegFehler = (e && e.eqText) || window.fehlerText(e); }
         }
+        if (gwAenderung) { try { await window.speichereGewerk(g.id, gwAenderung); } catch (_) {} }   // v=99: Baufortschritt / abgeschlossen aus der Rechnung
       },
       neu ? null : async () => { await window.loescheRechnung(r.id); },
       "Rechnung löschen?",
@@ -13189,7 +13235,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "99";
+  const OCR_V = "100";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
@@ -13312,7 +13358,108 @@
     const kandidaten = zeilen.slice(0, 25).filter(z => FORM.test(z) && fremd(z));
     let f = kandidaten[0] || zeilen.slice(0, 8).find(z => /[A-Za-zÄÖÜäöü]{3}/.test(z) && !/rechnung|seite|datum|kunde|herrn|frau|tel|fax|www|@|straße|strasse|str\.|weg\s\d|\d{5}|€|eur\b/i.test(z) && fremd(z));
     if (f) { f = f.split(/\s[·•|–-]\s|,\s/)[0].trim(); r.firma = f.slice(0, 60); }
+    r.teil = belegTeil(zeilen, klein);
+    // Bei Abschlags- und Schlussrechnungen ist der offene Betrag dieser Rechnung gemeint, nicht der Leistungsstand
+    if (r.teil && r.teil.offen != null) r.betrag = r.teil.offen;
     return r;
+  }
+
+  // v=99: Teil-, Abschlags- und Schlussrechnungen. Gesucht: Leistungsstand (kumuliert), abgezogene frühere
+  // Abschläge, Zahlbetrag dieser Rechnung, Auftragssumme. Prüft, ob Leistungsstand − Abzüge = Zahlbetrag
+  // (auch netto: dann × 1,19). Gibt null zurück, wenn nichts auf eine Teilrechnung hindeutet.
+  function ocrBetraegeS(zeile) {
+    const out = [], re = /(^|[^\d,.])([-−–]\s?)?(\d{1,3}(?:[.\u00a0 ']\d{3})+|\d+)[,](\d{2})(?![\d])(\s?[-−])?/g;
+    let m;
+    while ((m = re.exec(zeile))) out.push({ v: Number(m[3].replace(/[.\u00a0 ']/g, "") + "." + m[4]), neg: !!(m[2] || m[5]) });
+    return out.filter(x => x.v > 0 && x.v < 10000000);
+  }
+  function belegTeil(zeilen, klein) {
+    const text = klein.join("\n");
+    const typ = /schlussrechnung|schlußrechnung|schluss-rechnung|teilschlussrechnung/.test(text) ? "schluss"
+      : /abschlag|teilrechnung|zwischenrechnung|anzahlungsrechnung|abschlagszahlung/.test(text) ? "abschlag" : null;
+    const nrM = text.match(/(\d{1,3})\.\s*(?:abschlag|teilrechnung)/) || text.match(/(?:abschlag(?:s?rechnung)?|teilrechnung|ar)\s*(?:nr\.?|nummer|no\.?)?\s*[:#]?\s*(\d{1,3})\b/);
+    const K_KUM = /gesamtleistung|leistungsstand|bisher erbrachte|erbrachte leistung|bisherige leistung|leistung gesamt|gesamtbetrag der leistung|kumuliert|gesamtwert der leistung|leistungen bis|gesamt erbracht|wert der leistung/;
+    const K_ZAHL = /zahlbetrag|zu zahlen|noch zu zahlen|restbetrag|restforderung|restliche forderung|offener betrag|forderungsbetrag|auszahlungsbetrag|betrag dieser|fälliger betrag|rechnungsbetrag|zahlungsbetrag|verbleibender betrag/;
+    const K_ABZ = /abzgl|abzüglich|\.\/\.|\babz\.|bereits (?:gezahlt|bezahlt|berechnet|abgerechnet|in rechnung)|geleistete|erhaltene|vorausgegangene|bisherige (?:abschl|zahl|rechn)|anzahlung|verrechnet/;
+    const K_AUFTR = /auftragssumme|auftragswert|angebotssumme|vertragssumme|auftragsvolumen/;
+    let kum = null, zahl = null, auftrag = null, kumZeile = -1, zahlZeile = -1;
+    const abzuege = [];
+    zeilen.forEach((z, i) => {
+      const k = klein[i], b = ocrBetraegeS(z);
+      if (!b.length) return;
+      const letzt = b[b.length - 1];
+      if (K_AUFTR.test(k) && auftrag == null) { auftrag = letzt.v; return; }
+      if (K_ABZ.test(k) || (letzt.neg && /abschlag|teilrechnung|rechnung|zahlung|ar\s?\d/.test(k))) {
+        if (!/mwst|ust|steuer|skonto/.test(k)) { abzuege.push({ betrag: letzt.v, text: z.replace(/\s+/g, " ").slice(0, 80), nr: (k.match(/(?:nr\.?|ar)\s*(\d{1,3})\b/) || k.match(/(\d{1,3})\.\s*abschlag/) || [])[1] || null }); }
+        return;
+      }
+      if (K_KUM.test(k)) { kum = letzt.v; kumZeile = i; return; }
+      if (K_ZAHL.test(k) && !/netto/.test(k)) { zahl = letzt.v; zahlZeile = i; }
+    });
+    if (!typ && !abzuege.length && kum == null) return null;
+    // Leistungsstand fehlt: größter Betrag vor dem ersten Abzug
+    if (kum == null && abzuege.length) {
+      const erste = zeilen.findIndex((z, i) => K_ABZ.test(klein[i]));
+      const davor = zeilen.slice(0, Math.max(0, erste)).flatMap(z => ocrBetraegeS(z).map(x => x.v));
+      if (davor.length) kum = Math.max(...davor);
+    }
+    const summeAbz = abzuege.reduce((a, x) => a + x.betrag, 0);
+    let netto = false, stimmt = null;
+    if (kum != null && zahl != null && abzuege.length) {
+      const rest = kum - summeAbz;
+      if (Math.abs(rest - zahl) < 1) stimmt = true;
+      else if (Math.abs(rest * 1.19 - zahl) < 1.5) { stimmt = true; netto = true; }
+      else stimmt = false;
+    } else if (kum != null && zahl != null && !abzuege.length && Math.abs(kum * 1.19 - zahl) < 1.5) netto = true;
+    const offen = zahl != null ? zahl : (kum != null && abzuege.length ? (kum - summeAbz) : null);
+    return { typ: typ || (abzuege.length ? "abschlag" : null), nr: nrM ? nrM[1] : null, kumuliert: kum, abzuege, summeAbz, zahl, offen, auftrag, netto, stimmt };
+  }
+
+  // Abgleich einer Teil- oder Schlussrechnung mit dem Handwerker: Leistungsstand gegen Angebot, abgezogene Abschläge
+  // gegen die in ESTRIQ erfassten Rechnungen, offene Summe. ctx = { g, bisher: [Rechnungen ohne die gerade bearbeitete] }
+  function teilAbgleich(teil, ctx) {
+    const g = ctx.g, bisher = ctx.bisher || [], f = teil.netto ? 1.19 : 1;
+    const brutto = (x) => x == null ? null : Math.round(x * f * 100) / 100;
+    const kum = brutto(teil.kumuliert), abz = brutto(teil.summeAbz) || 0;
+    const erfasst = bisher.reduce((a, x) => a + (Number(x.betrag) || 0), 0), bezahlt = bisher.filter(x => x.bezahlt).reduce((a, x) => a + (Number(x.betrag) || 0), 0);
+    const genutzt = new Set();
+    const zuordnung = teil.abzuege.map(x => {
+      const ziel = [x.betrag, x.betrag * 1.19];
+      const tr = bisher.find(rr => !genutzt.has(rr.id) && ziel.some(v => Math.abs((Number(rr.betrag) || 0) - v) < 1.01));
+      if (tr) genutzt.add(tr.id);
+      return { x, tr };
+    });
+    const pct = kum != null && g.soll > 0 ? Math.min(100, Math.round(kum / g.soll * 100)) : null;
+    const zeilen = [];
+    const titel = (teil.typ === "schluss" ? "Schlussrechnung" : "Abschlagsrechnung") + (teil.nr ? " Nr. " + teil.nr : "") + " – Abgleich";
+    if (kum != null) zeilen.push(["Leistungsstand laut Rechnung", eur2(kum) + (teil.netto ? " brutto" : "") + (pct != null ? " · " + pct + " % vom Angebot " + eur(g.soll) : "")]);
+    if (teil.abzuege.length) zeilen.push(["Abgezogen laut Rechnung", eur2(abz) + " · " + mehrzahl(teil.abzuege.length, "Abschlag", "Abschläge")]);
+    zeilen.push(["In ESTRIQ erfasst", bisher.length ? eur2(erfasst) + " in " + mehrzahl(bisher.length, "Rechnung", "Rechnungen") + ", davon " + eur2(bezahlt) + " bezahlt" : "noch keine Rechnung"]);
+    let urteil = "", kl = "";
+    if (teil.abzuege.length) {
+      const d = abz - erfasst;
+      if (Math.abs(d) < 1) { urteil = "Die abgezogenen Abschläge passen zu deinen erfassten Rechnungen."; kl = "gut"; }
+      else if (d > 0) { urteil = "Die Rechnung zieht " + eur2(d) + " mehr ab, als in ESTRIQ erfasst ist. Fehlt eine frühere Rechnung?"; kl = "achtung"; }
+      else { urteil = "In ESTRIQ sind " + eur2(-d) + " mehr erfasst, als die Rechnung abzieht. Prüf, ob ein Abschlag doppelt erfasst ist oder vom Handwerker vergessen wurde."; kl = "achtung"; }
+    } else if (kum != null && erfasst > 0) {
+      const rest = kum - erfasst;
+      urteil = "Die Rechnung nennt keine Abzüge. Leistungsstand minus erfasste Rechnungen: " + eur2(rest) + "." + (teil.offen != null && Math.abs(teil.offen - rest) > 1 ? " Der Zahlbetrag weicht davon ab – prüf, ob die früheren Abschläge berücksichtigt sind." : "");
+      kl = teil.offen != null && Math.abs(teil.offen - rest) > 1 ? "achtung" : "gut";
+    }
+    if (teil.stimmt === false) { urteil = (urteil ? urteil + " " : "") + "Achtung: Leistungsstand minus Abzüge ergibt nicht den Zahlbetrag."; kl = "achtung"; }
+    const offenAlt = erfasst - bezahlt;
+    if (teil.offen != null) zeilen.push(["Danach insgesamt offen", eur2(teil.offen + offenAlt) + (offenAlt > 0.5 ? " (" + eur2(teil.offen) + " diese + " + eur2(offenAlt) + " ältere)" : "")]);
+    if (kum != null && g.soll > 0 && kum > g.soll + 1) zeilen.push(["Über dem Angebot", eur2(kum - g.soll)]);
+    const vor = [];
+    if (pct != null && pct > g.fortschritt + 1 && teil.typ !== "schluss") vor.push(`<label class="eq-ocr-cb"><input type="checkbox" data-ocr-gw value='${esc(JSON.stringify({ fortschritt: pct }))}' checked><span>Baufortschritt auf ${pct} % setzen (bisher ${Math.round(g.fortschritt)} %)</span></label>`);
+    if (teil.typ === "schluss" && g.status !== "fertig") vor.push(`<label class="eq-ocr-cb"><input type="checkbox" data-ocr-gw value='${esc(JSON.stringify({ status: "fertig", fortschritt: 100 }))}' checked><span>Handwerker als abgeschlossen markieren (Baufortschritt 100 %)</span></label>`);
+    return { html: `<div class="eq-ocr-ab">
+        <div class="eq-ocr-abt">${esc(titel)}</div>
+        <div class="eq-ocr-abl">${zeilen.map(z => `<div><span>${esc(z[0])}</span><b>${esc(z[1])}</b></div>`).join("")}</div>
+        ${zuordnung.length ? `<div class="eq-ocr-abz">${zuordnung.map(o => `<div><span>${esc(o.x.text)}</span><b class="${o.tr ? "gut" : "achtung"}">${o.tr ? "✓ erfasst" + (o.tr.bezahlt ? ", bezahlt" : ", offen") : "? nicht gefunden"}</b></div>`).join("")}</div>` : ""}
+        ${urteil ? `<div class="eq-ocr-urteil ${kl}">${esc(urteil)}</div>` : ""}
+        ${vor.join("")}
+      </div>` };
   }
 
   // ---- Oberfläche: Vorschlag unter dem Dateifeld ----
@@ -13334,8 +13481,10 @@
       if (felder.nummer && r.nummer) teile.push(["nummer", "Rechnungsnummer", r.nummer]);
       if (felder.firma && r.firma) teile.push(["firma", "Firma", r.firma]);
       if (!teile.length) { box.innerHTML = `<div class="eq-ocr-t">Nichts Eindeutiges erkannt</div><div class="eq-ocr-d">Trag die Angaben bitte von Hand ein.</div>`; return; }
+      const ab = felder.abgleich && r.teil ? teilAbgleich(r.teil, felder.abgleich()) : null;
       box.innerHTML = `<div class="eq-ocr-t">Erkannt ${art === "pdf" ? "aus dem PDF" : art === "scan" ? "im Scan" : "im Foto"} – bitte prüfen</div>
-        <div class="eq-ocr-l">${teile.map(t => `<div><span>${esc(t[1])}</span><b>${esc(t[2])}</b></div>`).join("")}</div>
+        <div class="eq-ocr-l">${teile.map(t => `<div><span>${esc(t[0] === "betrag" && r.teil && r.teil.offen != null ? "Offen aus dieser Rechnung" : t[1])}</span><b>${esc(t[2])}</b></div>`).join("")}</div>
+        ${ab ? ab.html : ""}
         <div class="eq-ocr-k"><button type="button" class="eq-btn" data-ocr-ja>Übernehmen</button><button type="button" class="add-btn" data-ocr-nein>Verwerfen</button></div>`;
       const setze = (name, wert) => { const e = sheet.querySelector(`[data-f="${name}"]`); if (!e || wert == null) return; e.value = wert; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); };
       box.querySelector("[data-ocr-ja]").onclick = () => {
@@ -13343,6 +13492,11 @@
         if (felder.datum && r.datum) setze(felder.datum, r.datum);
         if (felder.nummer && r.nummer) setze(felder.nummer, r.nummer);
         if (felder.firma && r.firma) { const e = sheet.querySelector(`[data-f="${felder.firma}"]`); if (e) setze(felder.firma, felder.firmaMit ? felder.firmaMit(r, e.value) : r.firma); }
+        if (ab && felder.gewerkAenderung) {
+          const aend = {};
+          box.querySelectorAll("[data-ocr-gw]").forEach(c => { if (c.checked) Object.assign(aend, JSON.parse(c.value)); });
+          felder.gewerkAenderung(Object.keys(aend).length ? aend : null);
+        }
         box.innerHTML = `<div class="eq-ocr-t">Übernommen</div><div class="eq-ocr-d">Prüf die Felder und speichere dann.</div>`;
       };
       box.querySelector("[data-ocr-nein]").onclick = () => box.remove();

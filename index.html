@@ -3269,6 +3269,44 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 .sheet .rc-jb{background:var(--warn)}
 .sheet .rc-jahre-info{font-size:var(--eq-t-2);margin-top:6px;font-variant-numeric:tabular-nums}
 @media (min-width:900px){#app .eq-zp-z,#app .eq-zp-achse{grid-template-columns:132px minmax(0,1fr)}}
+/* v=99: Angebot, Rechnungen, Baufortschritt auf einer Spur; abgeschlossene Handwerker */
+.eq-hw-abgl{display:grid;gap:8px}
+.eq-hw-spur{position:relative;height:16px;border-radius:8px;background:var(--surface-2);margin-top:20px}
+.eq-hw-spur>i{position:absolute;top:0;bottom:0;border-radius:8px}
+.eq-hw-spur>i.bez,.eq-hw-leg i.bez{background:var(--mint)}
+.eq-hw-spur>i.off,.eq-hw-leg i.off{background:repeating-linear-gradient(45deg,var(--warn) 0 4px,color-mix(in srgb,var(--warn) 30%,transparent) 4px 8px)}
+.eq-hw-spur>i.ueb{background:repeating-linear-gradient(-45deg,var(--danger) 0 3px,transparent 3px 7px);opacity:.6}
+.eq-hw-spur>b{position:absolute;top:-6px;bottom:-6px;width:0}
+.eq-hw-spur>b.geb{border-left:3px solid var(--text)}
+.eq-hw-spur>b.geb span{position:absolute;bottom:100%;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:600;color:var(--text);margin-bottom:2px}
+.eq-hw-spur>b.ang{border-left:2px dashed var(--soft)}
+.eq-hw-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--eq-t-1);color:var(--soft)}
+.eq-hw-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.eq-hw-leg i.geb{width:3px;height:12px;border-radius:1px;background:var(--text)}
+.eq-hw-satz{font-size:var(--eq-t-2);color:var(--text)}
+.eq-hw-knoepfe{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#app .eq-hw.eq-hw-fertig{border-left:4px solid var(--ok);background:color-mix(in srgb,var(--ok) 7%,var(--panel-solid))}
+#app .eq-hw-haken{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:8px;border-radius:50%;background:var(--ok);color:var(--bg);font-size:13px;font-weight:800;vertical-align:1px}
+.eq-hw-abgl.fertig .eq-hw-spur>i.bez{background:var(--ok)}
+/* Abgleich einer Teilrechnung */
+.sheet .eq-ocr-ab{display:grid;gap:8px;padding:10px 12px;border-radius:12px;background:var(--panel-solid);border:1px solid var(--stroke)}
+.sheet .eq-ocr-abt{font-weight:700}
+.sheet .eq-ocr-abl,.sheet .eq-ocr-abz{display:grid;gap:4px}
+.sheet .eq-ocr-abl div,.sheet .eq-ocr-abz div{display:flex;justify-content:space-between;gap:10px;font-size:var(--eq-t-2)}
+.sheet .eq-ocr-abl span,.sheet .eq-ocr-abz span{color:var(--soft);min-width:0}
+.sheet .eq-ocr-abl b,.sheet .eq-ocr-abz b{text-align:right;font-variant-numeric:tabular-nums}
+.sheet .eq-ocr-abz b.gut{color:var(--ok)}
+.sheet .eq-ocr-abz b.achtung{color:var(--warn)}
+.sheet .eq-ocr-urteil{font-size:var(--eq-t-2);padding-left:10px;border-left:3px solid var(--stroke-2)}
+.sheet .eq-ocr-urteil.gut{border-left-color:var(--ok)}
+.sheet .eq-ocr-urteil.achtung{border-left-color:var(--warn)}
+.sheet .eq-ocr-cb{display:flex;align-items:center;gap:10px;min-height:44px;font-size:var(--eq-t-2);cursor:pointer}
+.sheet .eq-ocr-cb input{width:22px;height:22px;accent-color:var(--mint);flex:none}
+.eq-hw-spur>b.geb.rechts span{transform:translateX(-100%)}
+.eq-hw-spur>b.geb.links span{transform:none}
+.sheet .eq-ocr-abl div,.sheet .eq-ocr-abz div{flex-wrap:wrap}
+.sheet .eq-ocr-abl span,.sheet .eq-ocr-abz span{flex:1 1 140px}
+.sheet .eq-ocr-abl b,.sheet .eq-ocr-abz b{flex:0 1 auto;margin-left:auto}
 /* ---------- 6. Raster für große Bildschirme (v=87) ----------
    iPad quer, MacBook, großer Monitor: Die Seite ist ein Raster aus 12 Spalten.
    Breite Bausteine (Hauptkarte, Wasserfall, Vermögen, Tabellen, Kredite) bleiben
@@ -4253,10 +4291,10 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./data-loader.js?v=99"></script>
-<script src="./data-save.js?v=99"></script>
-<script src="./finance-engine.js?v=99"></script>
-<script src="./app.js?v=99"></script>
+<script src="./data-loader.js?v=100"></script>
+<script src="./data-save.js?v=100"></script>
+<script src="./finance-engine.js?v=100"></script>
+<script src="./app.js?v=100"></script>
 
 <script>
 /* =====================================================================
