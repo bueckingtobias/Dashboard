@@ -200,22 +200,36 @@
   }
 
   /* ---------- DESIGN / FARBSCHEMA ---------- */
-  // Fünf Schemata, jedes mit fest abgestimmtem Akzent. Die Farbwerte stehen im CSS.
-  // "graphit" (Anthrazit) ist der Standard und kommt ohne Attribut aus.
+  // Fünf Schemata. Weiß und Anthrazit haben je drei Akzente zur Wahl, die übrigen einen festen.
+  // Gespeichert wird „schema“ oder „schema:akzent“ (mitglieder.theme, Gerät: estriq_theme).
+  // "graphit" (Anthrazit) mit Grün ist der Standard und kommt ohne Attribut aus. Farbwerte im CSS.
   const THEMES = [
     { id: "hell",    name: "Weiß" },
-    { id: "eisblau", name: "Hellblau" },
     { id: "graphit", name: "Anthrazit" },
     { id: "marine",  name: "Dunkelblau" },
     { id: "smaragd", name: "Smaragdgrün" },
     { id: "violett", name: "Violett" }
   ];
-  const themeGueltig = (theme) => THEMES.some(x => x.id === theme) ? theme : "graphit";
+  // Erster Eintrag = Standard des Schemas (ohne data-akzent)
+  const AKZENTE = {
+    hell:    [{ id: "gruen", name: "Grün" }, { id: "hellblau", name: "Hellblau" }, { id: "anthrazit", name: "Anthrazit" }],
+    graphit: [{ id: "gruen", name: "Grün" }, { id: "blau", name: "Blau" }, { id: "hellgrau", name: "Hellgrau" }]
+  };
+  const themeTeile = (theme) => {
+    let t = String(theme || "");
+    if (t === "eisblau") t = "hell:hellblau";          // früheres Schema „Hellblau“ (v=93)
+    let [basis, akzent] = t.split(":");
+    if (!THEMES.some(x => x.id === basis)) { basis = "graphit"; akzent = ""; }
+    const liste = AKZENTE[basis] || [];
+    if (!liste.some(a => a.id === akzent) || akzent === (liste[0] && liste[0].id)) akzent = "";
+    return { basis, akzent };
+  };
+  const themeGueltig = (theme) => { const t = themeTeile(theme); return t.akzent ? t.basis + ":" + t.akzent : t.basis; };
   function themeAnwenden(theme) {
     const de = document.documentElement;
-    theme = themeGueltig(theme);
-    if (theme === "graphit") de.removeAttribute("data-theme");
-    else de.setAttribute("data-theme", theme);
+    const t = themeTeile(theme);
+    if (t.basis === "graphit") de.removeAttribute("data-theme"); else de.setAttribute("data-theme", t.basis);
+    if (t.akzent) de.setAttribute("data-akzent", t.akzent); else de.removeAttribute("data-akzent");
     statusleisteFarbe();
   }
   // Die Farbe der Statusleiste folgt nach dem Login dem Schema. Davor bleibt sie wie auf der Landing.
@@ -227,9 +241,9 @@
   }
   function themeSpeichern(theme) {
     try {
+      theme = themeGueltig(theme);
       if (theme === "graphit") localStorage.removeItem("estriq_theme");
       else localStorage.setItem("estriq_theme", theme);
-      // Die frühere freie Akzentwahl gibt es nicht mehr
       localStorage.removeItem("estriq_accent");
       // Merken, wessen Farben das sind – der nächste Nutzer am Gerät übernimmt sie nicht
       if (currentUser) localStorage.setItem("estriq_nutzer", currentUser.id);
@@ -239,38 +253,86 @@
   async function themeInDB(theme) {
     try {
       if (!currentUser || !window.sb) return;
-      await window.sb.from("mitglieder")
-        .update({ theme: theme }).eq("auth_user_id", currentUser.id);
+      theme = themeGueltig(theme);
+      await window.sb.from("mitglieder").update({ theme: theme }).eq("auth_user_id", currentUser.id);
       currentUser.theme = theme;
     } catch (_) {}
   }
   function aktThemeId() {
-    return themeGueltig(document.documentElement.getAttribute("data-theme"));
+    const de = document.documentElement;
+    return themeGueltig((de.getAttribute("data-theme") || "graphit") + (de.getAttribute("data-akzent") ? ":" + de.getAttribute("data-akzent") : ""));
   }
-  // Farbwahl: fünf Vorschau-Kacheln mit Hintergrund, Fläche, Text und Akzent
+  // Farbwahl: Vorschau-Kacheln; bei Weiß und Anthrazit ein Knopf „⋯“ und darunter die Akzente
   function schemaKacheln(id) {
     return `<div class="eq-schemata" id="${id}" role="group" aria-label="Farbschema">
-      ${THEMES.map(th => `<button type="button" class="eq-schema" data-theme="${th.id}" aria-pressed="false">
-        <span class="eq-schema-bild" aria-hidden="true"><i><b></b><b class="kurz"></b><b class="ak"></b></i></span>
-        <span class="eq-schema-n">${esc(th.name)}</span></button>`).join("")}
+      ${THEMES.map(th => `<div class="eq-schema-w">
+        <button type="button" class="eq-schema" data-theme="${th.id}" aria-pressed="false">
+          <span class="eq-schema-bild" aria-hidden="true"><i><b></b><b class="kurz"></b><b class="ak"></b></i></span>
+          <span class="eq-schema-n">${esc(th.name)}</span></button>
+        ${AKZENTE[th.id] ? `<button type="button" class="eq-schema-mehr" data-akzent-fuer="${th.id}" aria-label="Akzentfarbe für ${esc(th.name)} wählen" aria-expanded="false">⋯</button>` : ""}
+      </div>`).join("")}
+    </div>
+    <div class="eq-akzente" id="${id}Akzent" hidden>
+      <div class="ef-l" id="${id}AkzentT">Akzentfarbe</div>
+      <div class="eq-akzente-r" role="group" aria-labelledby="${id}AkzentT"></div>
     </div>`;
   }
   // Ein Antippen wechselt sofort sichtbar; beiWahl speichert zusätzlich
   function schemaVerdrahten(wurzel, id, beiWahl) {
     const knoepfe = wurzel.querySelectorAll("#" + id + " .eq-schema");
+    const box = wurzel.querySelector("#" + id + "Akzent");
+    const reihe = box.querySelector(".eq-akzente-r");
+    const merkAkzent = {};          // zuletzt gewählter Akzent je Schema in diesem Fenster
+    const waehle = (theme) => {
+      themeAnwenden(theme); themeSpeichern(theme);
+      if (beiWahl) beiWahl(themeGueltig(theme));
+      markiere();
+    };
+    const akzentReihe = (basis) => {
+      const liste = AKZENTE[basis];
+      box.hidden = !liste;
+      wurzel.querySelectorAll("#" + id + " .eq-schema-mehr").forEach(b => b.setAttribute("aria-expanded", b.dataset.akzentFuer === basis && !!liste ? "true" : "false"));
+      if (!liste) return;
+      const akt = themeTeile(aktThemeId());
+      const name = (THEMES.find(x => x.id === basis) || {}).name || "";
+      box.querySelector(".ef-l").textContent = "Akzentfarbe zu " + name;
+      reihe.innerHTML = liste.map((a, i) => {
+        const an = akt.basis === basis && (akt.akzent || liste[0].id) === a.id;
+        return `<button type="button" class="eq-akzent" data-akzent="${a.id}" data-basis="${basis}" aria-pressed="${an}">
+          <span class="eq-akzent-f" data-f="${basis}-${a.id}" aria-hidden="true"></span><span>${esc(a.name)}</span></button>`;
+      }).join("");
+      reihe.querySelectorAll(".eq-akzent").forEach(b => b.onclick = () => {
+        merkAkzent[basis] = b.dataset.akzent;
+        waehle(basis + ":" + b.dataset.akzent);
+      });
+    };
+    const VORSCHAU = { "hell:hellblau": ["#1F64C0", "#EEF4FB"], "hell:anthrazit": ["#2B313A", ""], "graphit:blau": ["#5AA8F0", ""], "graphit:hellgrau": ["#C5CBD3", ""] };
     const markiere = () => {
-      const tid = aktThemeId();
+      const t = themeTeile(aktThemeId());
       knoepfe.forEach(b => {
-        const an = b.dataset.theme === tid;
+        // Vorschau zeigt den gewählten Akzent des Schemas
+        const ak = b.dataset.theme === t.basis ? t.akzent : (merkAkzent[b.dataset.theme] || "");
+        const v = VORSCHAU[b.dataset.theme + ":" + ak];
+        b.style.setProperty("--s-ak", v ? v[0] : ""); if (!v) b.style.removeProperty("--s-ak");
+        if (v && v[1]) b.style.setProperty("--s-bg", v[1]); else b.style.removeProperty("--s-bg");
+        const an = b.dataset.theme === t.basis;
         b.classList.toggle("active", an);
         b.setAttribute("aria-pressed", an ? "true" : "false");
       });
+      akzentReihe(t.basis);
     };
     knoepfe.forEach(b => b.onclick = () => {
-      themeAnwenden(b.dataset.theme);
-      themeSpeichern(b.dataset.theme);
-      if (beiWahl) beiWahl(b.dataset.theme);
-      markiere();
+      const basis = b.dataset.theme, akt = themeTeile(aktThemeId());
+      const akzent = merkAkzent[basis] || (akt.basis === basis ? akt.akzent : "");
+      waehle(akzent ? basis + ":" + akzent : basis);
+    });
+    wurzel.querySelectorAll("#" + id + " .eq-schema-mehr").forEach(b => b.onclick = () => {
+      const basis = b.dataset.akzentFuer, akt = themeTeile(aktThemeId());
+      if (akt.basis !== basis) waehle(merkAkzent[basis] ? basis + ":" + merkAkzent[basis] : basis);
+      akzentReihe(basis);
+      const erster = reihe.querySelector('[aria-pressed="true"]') || reihe.querySelector("button");
+      if (erster) { try { erster.focus(); } catch (_) {} }
+      box.scrollIntoView({ block: "nearest" });
     });
     markiere();
   }
@@ -7263,6 +7325,91 @@
     return karte;
   }
 
+  /* ---------- ÜBERSICHT: DREI SCHLÜSSELGRAFIKEN (v=95) ---------- */
+  // Ganz oben auf der Übersicht: Was bleibt im Monat? Sind alle Mieten da? Sind alle Kreditraten gebucht?
+  // Jede Kachel nennt den Zustand in Worten; Ring und Farbe kommen nur dazu.
+
+  // Kreditraten des laufenden Monats über alle Mietobjekte (begonnene, nicht abbezahlte Kredite)
+  function ratenStand() {
+    const r = { gesamt: 0, gebucht: 0, offen: 0, spaeter: 0, summeOffen: 0, naechste: null, an: kzAn() };
+    mietStreams().forEach(s => FE.creditsOf(s).forEach(kr => {
+      const km = kreditMonat(kr);
+      if (!km || km.beginnt || km.fertig || !(km.betrag > 0)) return;
+      r.gesamt++;
+      if (kzAn() && kzRate(kr, km.jahr, km.monat)) r.gebucht++;
+      else if (km.faellig) { r.offen++; r.summeOffen += km.betrag; }
+      else { r.spaeter++; if (!r.naechste || km.faelligAm < r.naechste) r.naechste = km.faelligAm; }
+    }));
+    return r;
+  }
+
+  // Ring aus Anteilen: teile = [{ v, k }] mit k = gut | achtung | leer
+  function eqRing(teile, mitte, label) {
+    const R = 25, U = 2 * Math.PI * R, summe = teile.reduce((a, t) => a + t.v, 0);
+    let weg = 0;
+    const boegen = summe ? teile.filter(t => t.v > 0).map(t => {
+      const l = t.v / summe * U, s = `<circle class="eq-ring-${t.k}" r="${R}" cx="32" cy="32" stroke-dasharray="${l.toFixed(2)} ${(U - l).toFixed(2)}" stroke-dashoffset="${(-weg).toFixed(2)}"/>`;
+      weg += l; return s;
+    }).join("") : "";
+    return `<svg class="eq-ring" viewBox="0 0 64 64" role="img" aria-label="${esc(label)}"><circle class="eq-ring-grund" r="${R}" cx="32" cy="32"/>
+      <g transform="rotate(-90 32 32)">${boegen}</g><text x="32" y="37" text-anchor="middle">${esc(mitte)}</text></svg>`;
+  }
+
+  function schluesselReihe(streams, ctx, stand) {
+    const monat = monatsName();
+    // 1 Cashflow: Mieten rein, Raten raus, was bleibt
+    const ein = ctx.t.ist, aus = ctx.debtMonth, strom = ctx.stromMonat, max = Math.max(ein, aus, Math.abs(strom), 1);
+    const cf = ctx.nettoMonth;
+    const balken = (titel, betrag, klasse, text) => `<span class="eq-key-b"><span class="eq-key-bl">${esc(titel)}</span>
+      <span class="eq-key-bs"><i class="${klasse}" style="width:${Math.max(2, Math.abs(betrag) / max * 100).toFixed(1)}%"></i></span><b>${text}</b></span>`;
+    // 2 Mieten
+    const mGes = stand.bestaetigt + stand.offen.length + stand.spaeter;
+    const mWort = !stand.vermietet ? "Keine vermietete Einheit" : stand.offen.length ? mehrzahl(stand.offen.length, "Miete", "Mieten") + " offen"
+      : !mGes ? "Keine Miete hinterlegt" : stand.bestaetigt === mGes ? "Alle Mieten da" : !stand.bestaetigt ? "Noch nichts fällig" : "Bisher alle da";
+    const mMarke = stand.offen.length ? "" : mGes && stand.bestaetigt === mGes ? `<span class="eq-marke gut">vollständig</span>` : "";
+    const mText = stand.offen.length ? "zusammen " + eur(stand.summeOffen) + " · antippen zum Bestätigen"
+      : stand.spaeter ? mehrzahl(stand.spaeter, "Miete wird", "Mieten werden") + " später im Monat fällig" : stand.vermietet + " von " + stand.einheiten + " Einheiten vermietet";
+    // 3 Kreditraten
+    const r = ratenStand();
+    const rWort = !r.gesamt ? "Keine Rate diesen Monat" : r.offen ? mehrzahl(r.offen, "Rate", "Raten") + " offen" : r.gebucht === r.gesamt ? "Alle Raten gebucht" : !r.gebucht ? "Noch nichts fällig" : "Bisher alle gebucht";
+    const rMarke = r.offen ? "" : r.gesamt && r.gebucht === r.gesamt ? `<span class="eq-marke gut">vollständig</span>` : "";
+    const rText = !r.gesamt ? "Kein laufender Kredit an einem Mietobjekt" : r.offen ? "zusammen " + eur(r.summeOffen) + " · antippen zum Bestätigen"
+      : r.spaeter ? "nächste Rate fällig am " + r.naechste.getDate() + "." : mehrzahl(r.gebucht, "Rate", "Raten") + " bestätigt";
+    const reihe = el(`<div class="eq-key3">
+      <button type="button" class="card eq-key eq-key-cf" data-key="cf">
+        <span class="eq-key-t">Cashflow im ${esc(monat)}</span>
+        <span class="eq-key-w${cf < 0 ? " minus" : ""}">${(cf < 0 ? "−" : "+") + esc(eur(Math.abs(cf)))}</span>
+        <span class="eq-key-g" role="img" aria-label="Mieten ${esc(eur(ein))}, Kreditraten ${esc(eur(aus))}${Math.abs(strom) > 0.5 ? ", Mieterstrom " + esc(eur(strom)) : ""}, bleibt ${esc(eur(cf))}">
+          ${balken("Mieten", ein, "ein", "+" + eur(ein))}${aus > 0.005 ? balken("Raten", aus, "aus", "−" + eur(aus)) : ""}${Math.abs(strom) > 0.5 ? balken("Strom", strom, strom >= 0 ? "ein" : "aus", (strom >= 0 ? "+" : "−") + eur(Math.abs(strom))) : ""}</span>
+        <span class="eq-key-d">${esc(cf < 0 ? "Du legst im Monat drauf – " + CF_HINWEIS : "bleibt dir im Monat – " + CF_HINWEIS)}<span class="eq-fakt-pfeil" aria-hidden="true">›</span></span>
+      </button>
+      <button type="button" class="card eq-key" data-key="miete">
+        <span class="eq-key-t">Mieten im ${esc(monat)}</span>
+        <span class="eq-key-r">${eqRing([{ v: stand.bestaetigt, k: "gut" }, { v: stand.offen.length, k: "achtung" }, { v: stand.spaeter, k: "leer" }],
+          mGes ? stand.bestaetigt + "/" + mGes : "–", stand.bestaetigt + " von " + mGes + " Mieten eingegangen")}
+          <span class="eq-key-rt"><span class="eq-key-wk">${esc(mWort)}</span>${mMarke}</span></span>
+        <span class="eq-key-d">${esc(mText)}<span class="eq-fakt-pfeil" aria-hidden="true">›</span></span>
+      </button>
+      <button type="button" class="card eq-key" data-key="raten">
+        <span class="eq-key-t">Kreditraten im ${esc(monat)}</span>
+        <span class="eq-key-r">${eqRing([{ v: r.gebucht, k: "gut" }, { v: r.offen, k: "achtung" }, { v: r.spaeter, k: "leer" }],
+          r.gesamt ? r.gebucht + "/" + r.gesamt : "–", r.gebucht + " von " + r.gesamt + " Kreditraten gebucht")}
+          <span class="eq-key-rt"><span class="eq-key-wk">${esc(rWort)}</span>${rMarke}</span></span>
+        <span class="eq-key-d">${esc(rText)}<span class="eq-fakt-pfeil" aria-hidden="true">›</span></span>
+      </button>
+    </div>`);
+    reihe.querySelector('[data-key="cf"]').onclick = () => openPortfolioSheet("netto", ctx);
+    reihe.querySelector('[data-key="miete"]').onclick = () => {
+      if (stand.offen.length) openMietCheckSheet(stand.offen, { vonHand: true });
+      else openPortfolioSheet("auslastung", ctx);
+    };
+    reihe.querySelector('[data-key="raten"]').onclick = () => {
+      if (r.offen && r.an) openMonatscheck();
+      else openPortfolioSheet("schuld", ctx);
+    };
+    return reihe;
+  }
+
   function renderOverview(host) {
     const t = FE.totals(D);
     const streams = mietStreams();
@@ -7309,15 +7456,8 @@
 
     // 1 Hauptaussage: Was bleibt im Monat übrig – und die drei Zustände des Bestands
     const fin = finanzStand((D.streams || []).reduce((a, s) => a.concat(FE.creditsOf(s)), []));
-    const fakten = standFakten(vermietungsStand(streams));
-    fakten[0].tun = () => openPortfolioSheet("auslastung", ctx); fakten[0].hinweis = "Alle Einheiten ansehen";
-    host.appendChild(hauptKarte({
-      zeile: "Netto-Cashflow im Monat", info: "cashflow",
-      zahl: eur(nettoMonth), minus: nettoMonth < 0,
-      unter: (nettoMonth < 0 ? "Du legst im Monat drauf – gerechnet " : "bleiben dir im Monat – gerechnet ") + CF_HINWEIS,
-      fakten,
-      knopf: { id: "cfHerleitung", text: "So kommt die Zahl zustande", tun: () => openPortfolioSheet("netto", ctx) }
-    }));
+    // v=95: drei Schlüsselgrafiken statt der Hauptkarte – Cashflow, Mieten, Kreditraten
+    host.appendChild(schluesselReihe(streams, ctx, vermietungsStand(streams)));
     // FABLE-D4: Wohin die Miete geht (Miete rein, Kreditraten raus, bleibt) – dieselben Zahlen wie oben
     host.appendChild(eqWasserfall2(streams));   // interaktiv: mit/ohne Nebenkosten, je Objekt
 
@@ -7689,29 +7829,162 @@
     });
   }
 
-  // Kennzahlen: was das Objekt nach Kreditraten bringt und wie es sich rechnet
+  // Kennzahlen: was das Objekt nach Kreditraten bringt und wie es sich rechnet (v=95)
+  // Jede Kachel trägt eine leise Minigrafik im Hintergrund. Antippen zeigt dieselbe Grafik groß, mit Werten.
+  // Breite: ab 600 px stehen die Kacheln in höchstens zwei Reihen und füllen jede Reihe ganz (--eq-k = Kacheln je Reihe).
+  const kpiMiniBox = (inhalt, vb) => `<span class="eq-kpi-mini" aria-hidden="true"><svg viewBox="${vb || "0 0 100 40"}" preserveAspectRatio="none">${inhalt}</svg></span>`;
+  // Fläche unter einer Linie; optional eine waagerechte Ziellinie (z. B. Investition)
+  function kpiFlaeche(werte, ziel, W, H) {
+    W = W || 100; H = H || 40;
+    const max = Math.max(ziel || 0, ...werte, 1), n = Math.max(1, werte.length - 1);
+    const X = (i) => (i / n * W).toFixed(2), Y = (v) => (H - 2 - Math.max(0, v) / max * (H - 4)).toFixed(2);
+    const linie = werte.map((v, i) => (i ? "L" : "M") + X(i) + "," + Y(v)).join(" ");
+    return `<path class="eq-km-f" d="${linie} L${W},${H} L0,${H} Z"/><path class="eq-km-l" d="${linie}" vector-effect="non-scaling-stroke"/>` +
+      (ziel ? `<line class="eq-km-z" x1="0" x2="${W}" y1="${Y(ziel)}" y2="${Y(ziel)}" vector-effect="non-scaling-stroke"/>` : "");
+  }
+  function kpiSaeulen(werte, W, H) {
+    W = W || 100; H = H || 40;
+    const max = Math.max(...werte.map(w => Math.abs(w.v)), 1), b = W / werte.length;
+    return werte.map((w, i) => { const h = Math.max(1.5, Math.abs(w.v) / max * (H - 4)); return `<rect class="eq-km-${w.k || "s"}" x="${(i * b + b * 0.18).toFixed(2)}" y="${(H - h).toFixed(2)}" width="${(b * 0.64).toFixed(2)}" height="${h.toFixed(2)}" rx="1.5"/>`; }).join("");
+  }
+  function kpiTeile(teile, W, H) {
+    W = W || 100; H = H || 40;
+    const summe = teile.reduce((a, t) => a + Math.max(0, t.v), 0) || 1;
+    let x = 0;
+    return teile.map(t => { const w = Math.max(0, t.v) / summe * W, r = `<rect class="eq-km-${t.k}" x="${x.toFixed(2)}" y="${H - 12}" width="${Math.max(0, w - 1).toFixed(2)}" height="12" rx="2"/>`; x += w; return r; }).join("");
+  }
+
+  // Verlauf der Restschuld aller Kredite des Objekts, ein Wert je Monat (aus kzRaten)
+  function objektSchuldVerlauf(kredite) {
+    const L = kredite.filter(kr => kr.start).map(kr => ({ kr, r: kzRaten(kr) })).filter(x => x.r.length);
+    if (!L.length) return null;
+    const von = Math.min(...L.map(x => x.r[0].nr)) - 1, bis = Math.max(...L.map(x => x.r[x.r.length - 1].nr));
+    const punkte = [];
+    for (let nr = von; nr <= bis; nr++) {
+      let v = 0;
+      L.forEach(x => { const a = x.r[0].nr; if (nr < a) v += Number(x.kr.summe) || 0; else { const e = x.r[nr - a]; v += e ? e.rest : 0; } });
+      punkte.push({ nr, v });
+    }
+    return punkte;
+  }
+  // Wie viele Jahre stecken in der Investition? Summe je Jahr gegen die Investition
+  function kpiEinspielen(jeJahr, invest) {
+    if (!(invest > 0)) return null;
+    const jahre = jeJahr > 0 ? Math.min(40, Math.ceil(invest / jeJahr) + 2) : 10;
+    return { werte: Array.from({ length: jahre + 1 }, (_, i) => Math.max(0, jeJahr * i)), jahre: jeJahr > 0 ? invest / jeJahr : null };
+  }
+
   function objektKennzahlen(s) {
     const m = FE.streamMonthly(s);
     const kredite = FE.creditsOf(s);
     const hasImmo = s.invest || kredite.length || s.nkAlsPuffer;
     const k = hasImmo ? FE.immoKPIs(s) : null;
     const flaeche = (s.einheiten || []).reduce((a, u) => a + (Number(u.flaeche) || 0), 0);
-    const karten = [];
+    const karten = [];   // { html, gross: () => Inhalt des großen Fensters }
+    const mitMini = (html, mini) => html.replace(/<\/div>\s*$/, mini + "</div>");
+    const neu = (key, args, mini, gross) => karten.push({ key, html: mitMini(kpiCard(args[0], args[1], args[2], args[3], args[4], gross ? key : args[5], args[6]), mini), gross });
+    const ein = m.gesamt, raten = k ? k.kreditAbtrag : 0;
     if (k && (s.invest || kredite.length))
-      karten.push(kpiCard("wallet", eur(m.netto), "Netto-Cashflow / Monat", CF_HINWEIS, m.netto >= 0, "cf", "cashflow"));
+      neu("cf", ["wallet", eur(m.netto), "Netto-Cashflow / Monat", CF_HINWEIS, m.netto >= 0, "cf", "cashflow"],
+        kpiMiniBox(kpiSaeulen([{ v: ein, k: "ein" }, { v: raten, k: "aus" }, { v: m.netto, k: m.netto >= 0 ? "gut" : "minus" }])), null);
     if (k && s.invest) {
-      karten.push(kpiCard("trend", k.bruttoRendite.toLocaleString(LOC) + " %", "Brutto\u00ADmiet\u00ADrendite", "Jahreskaltmiete ÷ Investition", false, null, "rendite"));
-      karten.push(kpiCard("chart", k.cashflowRoi.toLocaleString(LOC) + " %", "Cashflow-ROI", "Netto-Cashflow im Jahr ÷ Investition", false, null, "roi"));
-      karten.push(kpiCard("coins", eur(k.invest), "Investition", "eingesetztes Kapital", false, null, "invest"));
+      const kalt = kpiEinspielen(m.kalt * 12, k.invest), netto = kpiEinspielen(m.netto * 12, k.invest);
+      neu("g-rendite", ["trend", k.bruttoRendite.toLocaleString(LOC) + " %", "Brutto­miet­rendite", "Jahreskaltmiete ÷ Investition", false, null, "rendite"],
+        kalt ? kpiMiniBox(kpiFlaeche(kalt.werte, k.invest)) : "", () => kpiGrossEinspielen("Kaltmiete", m.kalt * 12, k.invest, kalt));
+      neu("g-roi", ["chart", k.cashflowRoi.toLocaleString(LOC) + " %", "Cashflow-ROI", "Netto-Cashflow im Jahr ÷ Investition", false, null, "roi"],
+        netto ? kpiMiniBox(kpiFlaeche(netto.werte, k.invest)) : "", () => kpiGrossEinspielen("Netto-Cashflow", m.netto * 12, k.invest, netto));
+      const fk = Math.min(k.invest, kredite.reduce((a, kr) => a + (Number(kr.summe) || 0), 0)), ek = Math.max(0, k.invest - fk);
+      neu("g-invest", ["coins", eur(k.invest), "Investition", "eingesetztes Kapital", false, null, "invest"],
+        kpiMiniBox(kpiTeile([{ v: ek, k: "ein" }, { v: fk, k: "aus" }])), () => kpiGrossTeile("So ist die Investition finanziert",
+          [{ l: "Eigenkapital", v: ek, k: "ein" }, { l: "Kredite", v: fk, k: "aus" }], "Eigenkapital = Investition minus Kreditsummen."));
     }
     if (k && kredite.length) {
-      karten.push(kpiCard("bank", eur(k.kreditAbtrag), "Kreditraten / Monat", "davon " + eur(finanzStand(kredite).tilgung) + " Tilgung", false, null, "tilgung"));
-      karten.push(kpiCard("debt", eur(k.restschuldGesamt), "Restschuld heute", "exakt " + eur2(k.restschuldGesamt), false, null, "restschuld"));
+      let zins = 0, til = 0;
+      kredite.forEach(kr => { const km = kreditMonat(kr); if (km && !km.beginnt && !km.fertig && km.betrag > 0) { zins += km.zins; til += km.tilgung; } });
+      neu("g-raten", ["bank", eur(k.kreditAbtrag), "Kreditraten / Monat", "davon " + eur(finanzStand(kredite).tilgung) + " Tilgung", false, null, "tilgung"],
+        zins + til > 0 ? kpiMiniBox(kpiTeile([{ v: til, k: "ein" }, { v: zins, k: "aus" }])) : "", () => kpiGrossRaten(kredite));
+      const verlauf = objektSchuldVerlauf(kredite);
+      neu("g-schuld", ["debt", eur(k.restschuldGesamt), "Restschuld heute", "exakt " + eur2(k.restschuldGesamt), false, null, "restschuld"],
+        verlauf ? kpiMiniBox(kpiFlaeche(verlauf.map(p => p.v))) : "", verlauf ? () => kpiGrossSchuld(verlauf) : null);
     }
-    karten.push(kpiCard("trend", eur(m.gesamt * 12), "Einnahmen / Jahr", "hochgerechnet"));
+    const einheiten = s.einheiten || [];
+    const jeEinheit = einheiten.map(u => ({ l: u.wohnung || "Einheit", v: u.status === "vermietet" ? FE.unitIncome(u).gesamt * 12 : 0, frei: u.status !== "vermietet" }));
+    neu("g-jahr", ["trend", eur(m.gesamt * 12), "Einnahmen / Jahr", "hochgerechnet"],
+      einheiten.length ? kpiMiniBox(kpiSaeulen(jeEinheit.map(x => ({ v: x.v, k: x.frei ? "leer" : "ein" })))) : "",
+      einheiten.length ? () => kpiGrossListe("Einnahmen je Einheit im Jahr", jeEinheit.map(x => ({ l: x.l, v: x.v, text: x.frei ? "frei" : eur(x.v) })), "Miete im Monat × 12, so wie sie heute vereinbart ist.") : null);
     // Die Einheiten-Karte füllt die Reihe auf, wenn sonst eine Lücke bliebe
-    if (karten.length % 2) karten.push(kpiCard("home", m.einheiten, "Einheiten", flaeche ? qm(flaeche) + " gesamt" : "noch ohne Fläche"));
-    return wireActs(el(`<div class="grid g-kpi${karten.length === 6 ? " eq-kpi-plan" : ""}">${karten.join("")}</div>`), { cf: () => openCashflowSheet(s) });
+    if (karten.length % 2) {
+      const frei = einheiten.filter(u => u.status !== "vermietet").length;
+      neu("g-einh", ["home", m.einheiten, "Einheiten", flaeche ? qm(flaeche) + " gesamt" : "noch ohne Fläche"],
+        einheiten.length ? kpiMiniBox(kpiTeile([{ v: einheiten.length - frei, k: "ein" }, { v: frei, k: "leer" }])) : "",
+        einheiten.length ? () => kpiGrossTeile("Vermietet und frei", [{ l: "vermietet", v: einheiten.length - frei, k: "ein", text: String(einheiten.length - frei) }, { l: "frei", v: frei, k: "leer", text: String(frei) }],
+          einheiten.map(u => (u.wohnung || "Einheit") + (u.status === "vermietet" ? "" : " (frei)")).join(" · ")) : null);
+    }
+    const n = karten.length, oben = Math.ceil(n / 2);
+    const raster = el(`<div class="grid g-kpi eq-kpi-obj">${karten.map(x => x.html).join("")}</div>`);
+    // Spannweite je Kachel: obere Reihe ceil(n/2), untere Reihe den Rest – jede Reihe ganz gefüllt
+    [...raster.children].forEach((c, i) => c.style.setProperty("--eq-k", String(n <= 4 ? n : i < oben ? oben : n - oben)));
+    const aktionen = { cf: () => openCashflowSheet(s) };
+    karten.forEach(x => { if (x.gross) aktionen[x.key] = () => { const g = x.gross(); openSheet(g.titel, s.name, g.html); }; });
+    return wireActs(raster, aktionen);
+  }
+
+  // ---- Große Ansichten ----
+  function kpiGrossEinspielen(was, jeJahr, invest, e) {
+    const W = 720, H = 220;
+    const kurve = e ? `<svg class="eq-kpig-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(was)} Jahr für Jahr gegen die Investition">${kpiFlaeche(e.werte, invest, W, H)}</svg>
+      <div class="eq-kpig-achse"><span>heute</span><span>in ${e.werte.length - 1} Jahren</span></div>` : "";
+    return { titel: was === "Kaltmiete" ? "Bruttomietrendite" : "Cashflow-ROI", html: `
+      <div class="eq-werte" style="margin-bottom:12px">
+        ${wert(was + " im Jahr", eur(jeJahr))}
+        ${wert("Investition", eur(invest))}
+        ${wert("Eingespielt nach", e && e.jahre ? rcDauer(Math.ceil(e.jahre * 12)) : "nie", e && e.jahre ? "bei gleichbleibender " + (was === "Kaltmiete" ? "Miete" : "Lage") : "solange der Betrag nicht positiv ist")}
+      </div>
+      ${kurve}
+      <div class="eq-rate-teile" style="margin-top:8px"><div><b class="t"></b><span>${esc(was)}, aufsummiert</span></div><div><b class="eq-kpig-ziel"></b><span>Investition</span></div></div>
+      <div class="note" style="margin-top:10px">Ohne Zinseszins, Mieterhöhung und Kosten – eine einfache Orientierung.</div>` };
+  }
+  function kpiGrossTeile(titel, teile, notiz) {
+    const summe = teile.reduce((a, t) => a + Math.max(0, t.v), 0) || 1;
+    return { titel, html: `
+      <div class="eq-kpig-teile" role="img" aria-label="${esc(teile.map(t => t.l + " " + (t.text || eur(t.v))).join(", "))}">${teile.map(t => `<i class="eq-km-${t.k}" style="width:${(Math.max(0, t.v) / summe * 100).toFixed(1)}%"></i>`).join("")}</div>
+      <div class="eq-werte" style="margin-top:12px">${teile.map(t => wert(t.l, t.text || eur(t.v), prozent(Math.max(0, t.v) / summe * 100, 0))).join("")}</div>
+      ${notiz ? `<div class="note" style="margin-top:10px">${esc(notiz)}</div>` : ""}` };
+  }
+  function kpiGrossListe(titel, zeilen, notiz) {
+    const max = Math.max(...zeilen.map(z => z.v), 1);
+    return { titel, html: `<div class="eq-kpig-liste">${zeilen.map(z => `<div class="eq-mc-b">
+        <span class="eq-mc-bl">${esc(z.l)}</span>
+        <span class="eq-mc-bs"><i class="${z.v > 0 ? "ein" : ""}" style="width:${Math.max(z.v > 0 ? 2 : 0, z.v / max * 100).toFixed(1)}%"></i></span>
+        <b class="eq-mc-bw">${esc(z.text)}</b></div>`).join("")}</div>
+      ${notiz ? `<div class="note" style="margin-top:10px">${esc(notiz)}</div>` : ""}` };
+  }
+  function kpiGrossRaten(kredite) {
+    const zeilen = kredite.map(kr => ({ kr, km: kreditMonat(kr) })).filter(x => x.km && !x.km.beginnt && !x.km.fertig && x.km.betrag > 0);
+    const zins = zeilen.reduce((a, x) => a + x.km.zins, 0), til = zeilen.reduce((a, x) => a + x.km.tilgung, 0), sum = zins + til || 1;
+    return { titel: "Kreditraten im " + monatsName(), html: `
+      <div class="eq-kpig-teile" role="img" aria-label="Tilgung ${esc(eur2(til))}, Zins ${esc(eur2(zins))}"><i class="eq-km-ein" style="width:${(til / sum * 100).toFixed(1)}%"></i><i class="eq-km-aus" style="width:${(zins / sum * 100).toFixed(1)}%"></i></div>
+      <div class="eq-werte" style="margin-top:12px">${wert("Tilgung", eur2(til), "baut Vermögen auf")}${wert("Zins", eur2(zins), "Kosten der Bank")}</div>
+      ${zeilen.length > 1 ? `<div class="eq-kpig-liste" style="margin-top:12px">${zeilen.map(x => `<div class="eq-mc-b"><span class="eq-mc-bl">${esc(x.kr.name || "Kredit")}</span>
+        <span class="eq-mc-bs eq-kpig-split"><i class="ein" style="width:${(x.km.tilgung / x.km.betrag * 100).toFixed(1)}%"></i><i class="aus" style="width:${(x.km.zins / x.km.betrag * 100).toFixed(1)}%"></i></span>
+        <b class="eq-mc-bw">${eur2(x.km.betrag)}</b></div>`).join("")}</div>` : ""}
+      ${zeilen.length ? "" : `<div class="note">Gerade läuft keine Rate.</div>`}` };
+  }
+  function kpiGrossSchuld(verlauf) {
+    const W = 720, H = 220, jetzt = new Date(), heuteNr = kzMonNr(jetzt.getFullYear(), jetzt.getMonth() + 1);
+    const i = Math.max(0, Math.min(verlauf.length - 1, verlauf.findIndex(p => p.nr === heuteNr)));
+    const xh = (i / Math.max(1, verlauf.length - 1) * W).toFixed(1), ende = verlauf[verlauf.length - 1];
+    const jahr = (nr) => Math.floor(nr / 12);
+    return { titel: "Restschuld im Verlauf", html: `
+      <div class="eq-werte" style="margin-bottom:12px">
+        ${wert("Am Anfang", eur(verlauf[0].v))}
+        ${wert("Heute", eur(verlauf[i].v))}
+        ${wert("Schuldenfrei", ende.v <= 0.5 ? monatLang(kzKeyNr(ende.nr)) : "nicht in Sicht", ende.v <= 0.5 ? "nach Plan" : "die Rate deckt die Zinsen nicht")}
+      </div>
+      <svg class="eq-kpig-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Restschuld von ${esc(eur(verlauf[0].v))} am Anfang bis ${esc(eur(ende.v))} am Ende">
+        ${kpiFlaeche(verlauf.map(p => p.v), 0, W, H)}<line class="eq-km-heute" x1="${xh}" x2="${xh}" y1="0" y2="${H}" vector-effect="non-scaling-stroke"/></svg>
+      <div class="eq-kpig-achse"><span>${jahr(verlauf[0].nr + 1)}</span><span class="eq-kpig-heute" style="left:${Math.max(12, Math.min(88, i / Math.max(1, verlauf.length - 1) * 100)).toFixed(1)}%">heute</span><span>${jahr(ende.nr)}</span></div>
+      <div class="note" style="margin-top:10px">Gebuchte Raten mit ihren Werten, danach nach Plan. Vereinbarte Sondertilgungen zählen ab dem nächsten Monat mit.</div>` };
   }
 
   // Einheiten: am Handy eine Liste, auf breiten Bildschirmen eine Tabelle.
@@ -7763,7 +8036,7 @@
       const klassen = "eq-tab-z" + (frei ? " eq-frei" : "") + (stand === "offen" || frisch ? " eq-faellig" : "");
       return `<div class="${klassen}" data-i="${i}" role="row" tabindex="0" title="Antippen öffnet die Einheit">
         <div class="eq-c-n" role="cell">${esc(u.wohnung || "Einheit")}</div>
-        <div class="eq-c-m" role="cell">${frei ? `<span class="eq-leise">kein Mieter</span>` : u.mieter ? esc(u.mieter) : `<span class="eq-leise">ohne Namen</span>`}<span class="eq-nur-schmal">${u.flaeche ? " · " + qm(u.flaeche) : ""}</span></div>
+        <div class="eq-c-m" role="cell">${frei ? `<span class="eq-leise">kein Mieter</span>` : u.mieter ? esc(u.mieter) : `<span class="eq-leise">ohne Namen</span>`}<span class="eq-nur-schmal">${u.flaeche ? " · " + qm(u.flaeche) : ""}</span>${(() => { const f = einheitFehlt(u); return f.length ? `<span class="eq-fehlt" title="${esc(f.join(", "))}">${f.length === 1 ? "1 Angabe fehlt" : f.length + " Angaben fehlen"}</span>` : ""; })()}</div>
         <div class="eq-c-f" role="cell">${u.flaeche ? qm(u.flaeche) : "—"}</div>
         <div class="eq-c-b${frei ? " eq-moeglich" : ""}" role="cell">${eur(inc.gesamt)}${frei ? `<span class="eq-c-zus">möglich</span>` : ""}</div>
         <div class="eq-c-s" role="cell">${status}</div>
@@ -9759,7 +10032,36 @@
         if (st === "ein") ein++; if (st === "offen") offen++;
         return `<span class="eq-mr-z ${st}" title="${esc((u.wohnung || "") + " · " + new Date(jahr, m - 1, 1).toLocaleDateString(LOC, { month: "long" }))}">${st === "ein" ? "✓" : st === "offen" ? "○" : st === "leer" ? "–" : ""}</span>`;
       }).join("")}</div>`).join("");
-      raster.innerHTML = kopf + zeilen + `<div class="eq-mr-legende"><span><i class="eq-mr-z ein">✓</i>eingegangen</span><span><i class="eq-mr-z offen">○</i>offen</span><span><i class="eq-mr-z leer">–</i>nicht erfasst</span></div>
+      // v=95 A5: Kennzahlen des Jahres – eingenommen gesamt und je Einheit, dagegen die gezahlten Kreditraten
+      const betragVon = (z) => { const u = einheiten.find(x => x._id === z.einheit_id); return z.betrag != null ? Number(z.betrag) || 0 : (u ? FE.unitIncome(u).gesamt : 0); };
+      const eing = daten.filter(z => z.status === "eingegangen");
+      const jeU = einheiten.map(u => { const zs = eing.filter(z => z.einheit_id === u._id); return { u, n: zs.length, v: zs.reduce((a, z) => a + betragVon(z), 0) }; });
+      const summe = jeU.reduce((a, x) => a + x.v, 0);
+      let raten = 0, nRaten = 0, offenR = 0, nOffenR = 0, sonder = 0;
+      FE.creditsOf(s).filter(k => k.start).forEach(k => kzRaten(k).filter(e => e.j === jahr).forEach(e => {
+        if (e.rec) { raten += Number(e.rec.betrag) || e.betrag; nRaten++; }
+        else if (e.faellig) { offenR += e.betrag; nOffenR++; }
+        e.sonderRec.forEach(z => { sonder += Number(z.betrag) || 0; });
+      }));
+      const mx = Math.max(summe, raten + offenR, 1), mxU = Math.max(...jeU.map(x => x.v), 1);
+      const bal = (l, v, k, txt) => `<div class="eq-mc-b"><span class="eq-mc-bl">${esc(l)}</span><span class="eq-mc-bs"><i class="${k}" style="width:${Math.max(v > 0 ? 2 : 0, v / mx * 100).toFixed(1)}%"></i></span><b class="eq-mc-bw">${esc(txt)}</b></div>`;
+      const hatKredit = FE.creditsOf(s).some(k => k.start);
+      const kennzahlen = `<div class="eq-mr-kz">
+        <div class="eq-werte">
+          ${wert("Eingenommen " + jahr, eur(summe), mehrzahl(eing.length, "Miete", "Mieten") + " bestätigt")}
+          ${hatKredit ? wert("Kreditraten " + jahr, eur(raten), mehrzahl(nRaten, "Rate", "Raten") + " bestätigt" + (nOffenR ? " · " + nOffenR + " offen" : "")) : ""}
+          ${hatKredit ? wert("Bleibt nach Raten", (summe - raten < 0 ? "−" : "") + eur(Math.abs(summe - raten)), "ohne laufende Kosten") : ""}
+        </div>
+        ${hatKredit ? `<div class="eq-mr-vs" role="img" aria-label="Eingenommen ${esc(eur(summe))}, Kreditraten ${esc(eur(raten))}">
+          ${bal("Mieten", summe, "ein", "+" + eur(summe))}${bal("Raten", raten, "aus", "−" + eur(raten))}${nOffenR ? bal("noch offen", offenR, "eq-mr-offen", eur(offenR)) : ""}
+        </div>` : ""}
+        ${sonder > 0 ? `<div class="note" style="margin-top:6px">Dazu Sonderzahlungen an die Bank: ${esc(eur(sonder))}.</div>` : ""}
+        <div class="card-t eq-zwischen" style="margin-top:14px">Je Einheit</div>
+        <div class="eq-mr-je">${jeU.map(x => `<div class="eq-mc-b"><span class="eq-mc-bl">${esc(x.u.wohnung || "Einheit")}</span>
+          <span class="eq-mc-bs"><i class="ein" style="width:${Math.max(x.v > 0 ? 2 : 0, x.v / mxU * 100).toFixed(1)}%"></i></span>
+          <b class="eq-mc-bw">${esc(eur(x.v))}<small>${x.n ? esc(mehrzahl(x.n, "Monat", "Monate")) : "nichts bestätigt"}</small></b></div>`).join("")}</div>
+      </div>`;
+      raster.innerHTML = kennzahlen + kopf + zeilen + `<div class="eq-mr-legende"><span><i class="eq-mr-z ein">✓</i>eingegangen</span><span><i class="eq-mr-z offen">○</i>offen</span><span><i class="eq-mr-z leer">–</i>nicht erfasst</span></div>
         <div class="note" style="margin-top:10px">${ein} eingegangen, ${offen} offen. Bestätigt wird am Zahltag unter „Mieteingang“.</div>`;
     };
     karte.querySelector("#mrPrev").onclick = () => { jahr--; zeichne(); };
@@ -9971,8 +10273,10 @@
   const kzR2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   const kzKey = (j, m) => j + "-" + String(m).padStart(2, "0");
   // Tag im Monat, an dem die Bank die Rate abbucht: wie in der Engine der Tag des ersten Rate-Datums
+  // (bei Raten am 30. im Februar der letzte Tag des Monats)
   const kreditZahltag = (kr) => Number(String(kr.start || "").slice(8, 10)) || 1;
   function kreditFaelligAm(kr, j, m) { return new Date(j, m - 1, Math.min(kreditZahltag(kr), new Date(j, m, 0).getDate())); }
+  const kzIso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   // Alle Kredite der Mietobjekte und Projekte – zum Wiederfinden nach dem Neuladen
   const kreditNachId = (id) => { for (const s of (D.streams || []).concat(projekte())) { const k = FE.creditsOf(s).find(c => c._id === id); if (k) return { s, kr: k }; } return null; };
 
@@ -9981,45 +10285,81 @@
   const kzMonNr = (j, m) => j * 12 + (m - 1);
   const kzStartNr = (kr) => kzMonNr(Number(String(kr.start).slice(0, 4)), Number(String(kr.start).slice(5, 7)));
   const kzKeyNr = (nr) => kzKey(Math.floor(nr / 12), nr % 12 + 1);
+  // Monat des Kontostands am Kredit (null ohne Kontostand). Ohne Datum gilt er für den Vormonat – wie in der Engine,
+  // die dann nichts mehr abzieht.
+  function kzAnkerNr(kr, heuteNr) {
+    if (!(kr.restStand && kr.restStand.betrag != null)) return null;
+    const ad = String(kr.restStand.datum || "");
+    return ad.length >= 7 ? kzMonNr(Number(ad.slice(0, 4)), Number(ad.slice(5, 7))) : heuteNr - 1;
+  }
 
-  // Die Rate dieses Monats: Restschuld davor, Zins, Tilgung, Restschuld danach.
-  // Ohne Kontostand ist das die passende Zeile des Tilgungsplans. Mit Kontostand rechnet die Engine von dort weiter;
-  // ob die Rate dieses Monats darin schon steckt, zeigt der Vergleich mit restAktuell.
+  // Kontostand der Bank aus dem Kredit-Fenster: Er gilt nach der letzten Rate, die die Bank bis zu diesem Tag abgebucht
+  // hat. Liegt der Tag vor dem Abbuchungstag, gehört der Stand zum Vormonat. Gespeichert wird der Abbuchungstag dieses
+  // Monats – so zieht die Engine die nächste Rate weder doppelt noch zu früh ab.
+  function kzStandDatum(iso, start) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || null;
+    const tag = Number(String(start || "").slice(8, 10)) || 1;
+    let j = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7));
+    const d = Number(iso.slice(8, 10)), am = (jj, mm) => Math.min(tag, new Date(jj, mm, 0).getDate());
+    if (d < am(j, m)) { m--; if (m < 1) { m = 12; j--; } }
+    return j + "-" + String(m).padStart(2, "0") + "-" + String(am(j, m)).padStart(2, "0");
+  }
+
+  // Alle Monate des Kredits ab der ersten Rate (v=95). Gebuchte Monate tragen ihre gespeicherten Werte, alle anderen
+  // rechnet ESTRIQ wie die Bank: Zins auf den Cent gerundet, Tilgung = Rate minus Zins. Der Kontostand am Kredit gilt
+  // nach der Rate seines Monats und setzt die Kette dort neu – darum gibt es keine Cent-Abweichungen mehr.
+  // Vereinbarte Sondertilgungen zählen erst, wenn sie bestätigt sind (dann stecken sie im Kontostand). Nur künftige
+  // Monate rechnen sie als Plan mit ein.
+  const kzCache = new WeakMap();
+  function kzKette(kr) {
+    if (!kr || !kr.start) return [];
+    const jetzt = new Date(), heuteNr = kzMonNr(jetzt.getFullYear(), jetzt.getMonth() + 1);
+    const stamp = [heuteNr, D.kreditzahlungen, kr.restStand ? kr.restStand.betrag + "|" + kr.restStand.datum : ""];
+    const c = kzCache.get(kr);
+    if (c && c.stamp[0] === stamp[0] && c.stamp[1] === stamp[1] && c.stamp[2] === stamp[2]) return c.L;
+    const start = kzStartNr(kr);
+    const rate = Number(kr.abtragMonat) || 0, i = (Number(kr.zinsPa) || 0) / 100 / 12, st = kr.sondertilgung || null;
+    const stB = st ? Number(st.betrag) || 0 : 0, stM = st && Array.isArray(st.monate) ? st.monate : [];
+    const recs = kzVon(kr), ankerNr = kzAnkerNr(kr, heuteNr), anker = ankerNr != null ? Number(kr.restStand.betrag) : null;
+    let r = ankerNr != null && ankerNr < start ? anker : Number(kr.summe) || 0;
+    const L = [];
+    for (let nr = start, n = 0; r > 0.005 && n < 600; nr++, n++) {
+      const j = Math.floor(nr / 12), m = nr % 12 + 1;
+      const rec = recs.find(z => z.art === "rate" && Number(z.jahr) === j && Number(z.monat) === m) || null;
+      const sonderRec = recs.filter(z => z.art === "sonder" && Number(z.jahr) === j && Number(z.monat) === m);
+      const restVor = kzR2(r);
+      let zins, til;
+      if (rec) { zins = Number(rec.zins) || 0; til = Number(rec.tilgung) || 0; }
+      else { zins = kzR2(restVor * i); til = kzR2(Math.max(0, Math.min(rate - zins, restVor))); }
+      let rest = rec && rec.rest_danach != null ? Number(rec.rest_danach) : kzR2(Math.max(0, restVor - til));
+      // vereinbart, aber (noch) nicht als Sonderzahlung bestätigt
+      const sonder = stB && stM.includes(m) && !sonderRec.length && rest > 0.005 ? kzR2(Math.min(stB, rest)) : 0;
+      let sonderGezaehlt = 0;
+      if (nr === ankerNr) rest = kzR2(Math.max(0, anker));
+      else if (nr > heuteNr && sonder > 0 && !(ankerNr != null && nr < ankerNr)) { sonderGezaehlt = sonder; rest = kzR2(Math.max(0, rest - sonder)); }
+      L.push({ nr, j, m, key: kzKey(j, m), rec, sonderRec, zins: kzR2(zins), tilgung: kzR2(til), betrag: kzR2(zins + til),
+        restVor, rest, sonder, sonderGezaehlt });
+      r = rest;
+      if (!rec && nr >= heuteNr && !(til > 0) && !(sonderGezaehlt > 0) && nr !== ankerNr) break;   // Rate deckt die Zinsen nicht
+    }
+    kzCache.set(kr, { stamp, L });
+    return L;
+  }
+
+  // Die Rate dieses Monats: Restschuld davor, Zins, Tilgung, Restschuld danach – genau der Monat aus kzKette().
+  // restNach enthält keine vereinbarte Sondertilgung; die wird separat bestätigt (sonderPlan = noch offen).
   function kreditMonat(kr) {
     if (!kr || !kr.start) return null;
-    const p = FE.creditPlan(kr);
-    if (!p) return null;
     const jetzt = new Date(), jahr = jetzt.getFullYear(), monat = jetzt.getMonth() + 1;
     const faelligAm = kreditFaelligAm(kr, jahr, monat);
     const basis = { jahr, monat, key: kzKey(jahr, monat), faelligAm, faellig: faelligAm <= jetzt };
-    const idx = kzMonNr(jahr, monat) - kzStartNr(kr);
-    if (idx < 0) return { ...basis, beginnt: true };
-    const rate = Number(kr.abtragMonat) || 0, i = (Number(kr.zinsPa) || 0) / 100 / 12;
-    const st = kr.sondertilgung || null;
-    const stM = st && Array.isArray(st.monate) && st.monate.includes(monat) ? Number(st.betrag) || 0 : 0;
-    const werte = (restVor, gezaehlt) => {
-      if (!(restVor > 0.005)) return { ...basis, fertig: true };
-      const zins = restVor * i, tilgung = Math.max(0, Math.min(rate - zins, restVor));
-      const sonderPlan = stM ? Math.min(stM, Math.max(0, restVor - tilgung)) : 0;
-      return { ...basis, rate, i, gezaehlt, zins: kzR2(zins), tilgung: kzR2(tilgung), betrag: kzR2(zins + tilgung), sonderPlan: kzR2(sonderPlan),
-        restVor: kzR2(restVor), restNach: kzR2(Math.max(0, restVor - tilgung - sonderPlan)) };
-    };
-    if (!(kr.restStand && kr.restStand.betrag != null)) {
-      const row = p.rows[idx];
-      if (!row) return { ...basis, fertig: true };
-      const restVor = idx ? p.rows[idx - 1].rest : Number(kr.summe) || 0;
-      if (!(restVor > 0.005)) return { ...basis, fertig: true };
-      return { ...basis, rate, i, gezaehlt: Math.abs(p.restAktuell - row.rest) < 0.01, zins: row.zins, tilgung: row.tilgung, betrag: kzR2(row.zins + row.tilgung),
-        sonderPlan: row.sonder, restVor: kzR2(restVor), restNach: row.rest };
-    }
-    // Mit Kontostand: Der Stand gilt einschließlich der Rate seines Monats. Wie viele Raten danach hat die Engine abgezogen?
-    const ad = String(kr.restStand.datum || "");
-    if (ad.length < 7) return werte(p.restAktuell, false);   // Kontostand ohne Datum: die Engine zieht nie etwas ab
-    const nach = ad.length >= 7 ? kzMonNr(jahr, monat) - kzMonNr(Number(ad.slice(0, 4)), Number(ad.slice(5, 7))) : 0;
-    if (nach <= 0) return werte((p.restAktuell + rate + stM) / (1 + i), true);
-    let r = Number(kr.restStand.betrag), best = 0, abst = Math.abs(r - p.restAktuell);
-    for (let k = 1; k <= nach + 1 && r > 0.005; k++) { r -= Math.max(0, Math.min(rate - r * i, r)); const d = Math.abs(r - p.restAktuell); if (d < abst) { abst = d; best = k; } }
-    return best >= nach ? werte((p.restAktuell + rate + stM) / (1 + i), true) : werte(p.restAktuell, false);
+    const nr = kzMonNr(jahr, monat);
+    if (nr < kzStartNr(kr)) return { ...basis, beginnt: true };
+    const e = kzKette(kr).find(x => x.nr === nr);
+    if (!e || !(e.restVor > 0.005)) return { ...basis, fertig: true };
+    return { ...basis, rate: Number(kr.abtragMonat) || 0, i: (Number(kr.zinsPa) || 0) / 100 / 12, gebucht: !!e.rec,
+      zins: e.zins, tilgung: e.tilgung, betrag: e.betrag, restVor: e.restVor, restNach: e.rest,
+      sonderPlan: e.sonder, sonderBestaetigt: kzR2(e.sonderRec.reduce((a, z) => a + (Number(z.betrag) || 0), 0)) };
   }
   // Restschuld heute – dieselbe Zahl wie im Kredit-Fenster
   const kreditRestHeute = (kr) => (FE.creditPlan(kr) || {}).restAktuell || 0;
@@ -10037,17 +10377,38 @@
     return r;
   }
 
+  // Rate buchen oder zurücknehmen. Ab v=95 (19-kredit-anker.txt) setzt das Buchen zugleich den Kontostand am Kredit:
+  // Restschuld nach der Rate, Stichtag = Abbuchungstag. So stimmt die Restschuld sofort, und die Engine rechnet
+  // von dort weiter. Zurücknehmen holt den vorherigen Stand zurück. Ohne das SQL bleibt es beim alten Verhalten.
   async function kreditRateSpeichern(kr, km, gebucht) {
     let uhr;
     const frist = new Promise((_, nein) => { uhr = setTimeout(() => { const e = new Error("Zeit abgelaufen"); e.eqFrist = true; nein(e); }, MIETE_FRIST); });
     const lauf = (async () => {
-      const { data, error } = await window.sb.rpc("kreditrate_setzen", { p_kredit: kr._id, p_jahr: km.jahr, p_monat: km.monat, p_gebucht: !!gebucht,
-        p_betrag: gebucht ? km.betrag : null, p_zins: gebucht ? km.zins : null, p_tilgung: gebucht ? km.tilgung : null, p_rest: gebucht ? km.restNach : null });
+      const p = { p_kredit: kr._id, p_jahr: km.jahr, p_monat: km.monat, p_gebucht: !!gebucht,
+        p_betrag: gebucht ? km.betrag : null, p_zins: gebucht ? km.zins : null, p_tilgung: gebucht ? km.tilgung : null, p_rest: gebucht ? km.restNach : null };
+      // Den Kontostand nur nach vorn schieben: eine ältere Rate ändert ihn nicht
+      const jetzt = new Date(), an = kzAnkerNr(kr, kzMonNr(jetzt.getFullYear(), jetzt.getMonth() + 1));
+      const anker = gebucht && km.restNach != null && (an == null || an <= kzMonNr(km.jahr, km.monat));
+      let { data, error } = await window.sb.rpc("kreditrate_buchen", { ...p,
+        p_anker_betrag: anker ? km.restNach : null, p_anker_datum: anker ? kzIso(kreditFaelligAm(kr, km.jahr, km.monat)) : null });
+      if (error && funktionFehlt(error)) ({ data, error } = await window.sb.rpc("kreditrate_setzen", p));
       if (error) throw error;
       if (data === "gesperrt") { const e = new Error("gesperrt"); e.eqText = "Mit dem aktuellen Tarif kannst du gerade nichts ändern."; throw e; }
       if (data && data !== "ok") { const e = new Error(String(data)); e.eqText = "Diese Rate ließ sich nicht speichern."; throw e; }
     })();
     try { await Promise.race([lauf, frist]); } finally { clearTimeout(uhr); }
+  }
+
+  // Vereinbarte Sondertilgung dieses Monats bestätigen: wird als Sonderzahlung gespeichert (neuer Kontostand, Stichtag
+  // heute). Die Restschuld zählt dabei – wie im Fenster „Sonderzahlung" – nach der Rate dieses Monats.
+  async function kreditSonderBestaetigen(kr, km) {
+    const betrag = kzR2(km.sonderPlan), x = kzR2(Math.max(0, km.restNach - betrag)), heute = heuteIso();
+    if (!(betrag > 0)) return;
+    const { data, error } = await window.sb.rpc("kredit_sonderzahlung", { p_kredit: kr._id, p_datum: heute, p_betrag: betrag,
+      p_rest_heute: x, p_anker_betrag: x, p_anker_datum: heute, p_notiz: "Sondertilgung laut Kreditvertrag" });
+    if (error) throw error;
+    if (data === "gesperrt") throw Object.assign(new Error("gesperrt"), { eqText: "Mit dem aktuellen Tarif kannst du gerade nichts ändern." });
+    if (data && data !== "ok") throw Object.assign(new Error(String(data)), { eqText: "Die Sondertilgung ließ sich nicht speichern." });
   }
   const kzFehler = (e) => (e && e.eqText) || mieteFehlerText(e);
 
@@ -10067,18 +10428,18 @@
         : `<button type="button" class="mk-ok" data-kredit="${esc(o.kredit._id)}">Gebucht</button>`}
     </div>`;
   }
-  // Geplante Sondertilgung dieses Monats (aus den Kreditdaten): gelb markiert, nur zur Übersicht
+  // Vereinbarte Sondertilgung dieses Monats: zählt erst, wenn sie bestätigt ist – mit eigenem Knopf
   const sonderZeile = (kr, betrag, wann) => `<div class="mk-row eq-mc-geplant">
-      <div class="mk-tx"><div class="mk-n">Sondertilgung ${esc(kr.name || "Kredit")}</div><div class="mk-m">${esc(wann)}</div></div>
+      <div class="mk-tx"><div class="mk-n">Sondertilgung ${esc(kr.name || "Kredit")}</div><div class="mk-m">${esc(wann)} · <span class="eq-marke eq-gelb">noch nicht bestätigt</span></div></div>
       <div class="mk-soll">${eur2(betrag)}</div>
-      <div class="mk-da"><span class="eq-marke eq-gelb">geplant</span></div>
+      <button type="button" class="mk-ok" data-sonder="${esc(kr._id)}">Gezahlt</button>
     </div>`;
 
   // Was der Monat bei einem Objekt bringt: Mieten, Raten, Cashflow – und wie viel Schuld die Raten tilgen
   function objektBilanz(s) {
     const m = FE.streamMonthly(s);
     let tilgung = 0;
-    FE.creditsOf(s).forEach(kr => { const km = kreditMonat(kr); if (km && !km.beginnt && !km.fertig) tilgung += km.tilgung + km.sonderPlan; });
+    FE.creditsOf(s).forEach(kr => { const km = kreditMonat(kr); if (km && !km.beginnt && !km.fertig) tilgung += km.tilgung + (km.sonderBestaetigt || 0); });
     const fs = finanzStand(FE.creditsOf(s));
     return { ein: m.gesamt, raten: m.kreditAbtrag, strom: m.mieterstrom || 0, netto: m.netto, tilgung: kzR2(tilgung), anteil: fs.anteil, rest: fs.rest, puffer: !!m.puffer || !!s.nkAlsPuffer };
   }
@@ -10203,7 +10564,7 @@
     const sheet = openSheet("Monatscheck", "", body);
     const msg = sheet.querySelector("#mcMsg"), alle = sheet.querySelector("#mcAlle");
     const sag = (t) => { msg.textContent = t; msg.className = "ef-msg" + (t ? " bad" : ""); };
-    const offenRows = () => [...sheet.querySelectorAll(".mk-row:not(.erledigt) .mk-ok")];
+    const offenRows = () => [...sheet.querySelectorAll(".mk-row:not(.erledigt) .mk-ok:not([data-sonder])")];
     const stand = () => { if (!offenRows().length) { alle.textContent = schritt + 1 < gruppen.length ? "Weiter" : "Zur Übersicht"; alle.dataset.weiter = "1"; } };
     const markiere = (b, text) => { const z = b.closest(".mk-row"); z.classList.add("erledigt"); b.textContent = text; b.disabled = true; };
     async function eins(b) {
@@ -10217,6 +10578,15 @@
       }
     }
     const neuLaden = async () => { try { await window.nachSpeichern(); return true; } catch (_) { sag(NEULADEN_HINWEIS); return false; } };
+    sheet.querySelectorAll(".mk-ok[data-sonder]").forEach(b => b.onclick = async () => {
+      if (istGesperrt()) { closeSheet(); openUpgradeSheet("gesperrt"); return; }
+      const o = ratenO.find(x => x.kredit._id === b.dataset.sonder);
+      if (!o) return;
+      b.disabled = true; b.textContent = "Speichere…"; sag("");
+      try { await kreditSonderBestaetigen(o.kredit, o.km); } catch (e) { b.disabled = false; b.textContent = "Gezahlt"; sag(kzFehler(e)); return; }
+      markiere(b, "bestätigt");
+      await neuLaden();
+    });
     offenRows().forEach(b => b.onclick = async () => {
       if (istGesperrt()) { closeSheet(); openUpgradeSheet("gesperrt"); return; }
       const vorher = b.textContent; b.disabled = true; b.textContent = "Speichere…"; sag("");
@@ -10302,49 +10672,18 @@
     });
   }
 
-  // Alle Raten des Kredits, eine je Monat (Ortszeit), von der ersten bis zur letzten.
-  // Vor diesem Monat: Zeilen des Tilgungsplans. Ab diesem Monat: von der Restschuld vor der Rate aus weitergerechnet –
-  // so stecken Kontostand und Sonderzahlungen drin, dazu die vereinbarten Sondertilgungen. Gebuchte Monate tragen ihre
-  // gespeicherten Werte.
+  // Alle Raten des Kredits, eine je Monat (Ortszeit), von der ersten bis zur letzten – aus kzKette()
   function kzRaten(kr) {
-    const p = FE.creditPlan(kr);
-    if (!p || !kr.start) return [];
-    const recs = kzVon(kr), km = kreditMonat(kr);
-    const jetzt = new Date(), heuteNr = kzMonNr(jetzt.getFullYear(), jetzt.getMonth() + 1), start = kzStartNr(kr);
-    const rate = Number(kr.abtragMonat) || 0, i = (Number(kr.zinsPa) || 0) / 100 / 12, st = kr.sondertilgung || null;
-    const stB = st ? Number(st.betrag) || 0 : 0, stM = st && Array.isArray(st.monate) ? st.monate : [];
-    const liste = [];
-    const add = (nr, w) => {
-      const j = Math.floor(nr / 12), m = nr % 12 + 1;
-      const rec = recs.find(z => z.art === "rate" && Number(z.jahr) === j && Number(z.monat) === m) || null;
-      const sonderRec = recs.filter(z => z.art === "sonder" && Number(z.jahr) === j && Number(z.monat) === m);
-      const e = { nr, n: liste.length + 1, key: kzKey(j, m), j, m, ...w, rec, sonderRec, jetzt: nr === heuteNr,
-        faellig: nr < heuteNr || (nr === heuteNr && !!(km && km.faellig)), darf: nr <= heuteNr };
-      if (rec) { e.zins = Number(rec.zins) || 0; e.tilgung = Number(rec.tilgung) || 0; if (rec.rest_danach != null) e.rest = Number(rec.rest_danach); }
-      e.betrag = kzR2(e.zins + e.tilgung);
-      liste.push(e);
-    };
-    const vorher = Math.min(p.rows.length, Math.max(0, heuteNr - start));
-    for (let idx = 0; idx < vorher; idx++) { const r = p.rows[idx]; add(start + idx, { zins: r.zins, tilgung: r.tilgung, sonder: r.sonder, rest: r.rest }); }
-    let r = null, nr = start + vorher;
-    if (km && km.beginnt) r = Number(kr.summe) || 0;
-    else if (km && !km.fertig && km.restVor != null) r = km.restVor;
-    for (let n = 0; r != null && r > 0.005 && n < 600; n++) {
-      const zins = r * i, til = Math.max(0, Math.min(rate - zins, r));
-      r -= til;
-      let so = 0;
-      if (stB && stM.includes(nr % 12 + 1) && r > 0) { so = Math.min(stB, r); r -= so; }
-      add(nr, { zins: kzR2(zins), tilgung: kzR2(til), sonder: kzR2(so), rest: kzR2(Math.max(0, r)) });
-      nr++;
-      if (!(til > 0) && !(so > 0)) break;   // Rate deckt die Zinsen nicht: hier endet der Plan
-    }
-    return liste;
+    if (!kr || !kr.start || !FE.creditPlan(kr)) return [];
+    const jetzt = new Date(), heuteNr = kzMonNr(jetzt.getFullYear(), jetzt.getMonth() + 1);
+    return kzKette(kr).map((e, idx) => ({ ...e, n: idx + 1, jetzt: e.nr === heuteNr,
+      faellig: e.nr < heuteNr || (e.nr === heuteNr && kreditFaelligAm(kr, e.j, e.m) <= jetzt), darf: e.nr <= heuteNr }));
   }
-  // Vereinbarte Sondertilgung eines vergangenen Monats, für die keine Sonderzahlung erfasst ist: zählt laut Plan
-  const kzSonderPlan = (e) => e.sonder > 0 && !e.sonderRec.length ? e.sonder : 0;
+  // Sondertilgung, mit der die Kette rechnet: nur vereinbarte in künftigen Monaten. Bestätigte stecken im Kontostand.
+  const kzSonderPlan = (e) => e.sonderGezaehlt || 0;
   const kzSonderSumme = (e) => kzSonderPlan(e) + e.sonderRec.reduce((a, z) => a + Number(z.betrag), 0);
   const kzStatus = (e) => e.rec ? "eq-q-gez" : e.sonder > 0 ? "eq-q-son" : "eq-q-plan";   // eigene Namen: .plan gibt es schon auf der Landingpage
-  const kzStatusText = (e) => e.rec ? "gezahlt am " + dateDE(e.rec.datum) : e.sonder > 0 ? "Rate mit geplanter Sondertilgung" : e.faellig ? "fällig · noch nicht bestätigt" : "geplant";
+  const kzStatusText = (e) => e.rec ? "gezahlt am " + dateDE(e.rec.datum) : e.sonder > 0 ? (e.faellig ? "Sondertilgung noch nicht bestätigt" : "Rate mit geplanter Sondertilgung") : e.faellig ? "fällig · noch nicht bestätigt" : "geplant";
   const kzMonatsText = (e) => monatLang(e.key);
   let kzWahl = null;   // ausgewähltes Quadrat: { id, nr }
 
@@ -10368,7 +10707,9 @@
         <div><b class="z"></b><span>Zins</span><strong>${eur2(zins)}</strong></div>
         <div><b class="t"></b><span>Tilgung</span><strong>${eur2(til)}</strong></div>
       </div>
-      ${km.sonderPlan > 0 ? `<div class="eq-km-sonder"><span class="eq-marke eq-gelb">geplant</span><span>Sondertilgung in diesem Monat: <b>${eur2(km.sonderPlan)}</b></span></div>`
+      ${km.sonderPlan > 0 ? `<div class="eq-km-sonder"><span class="eq-marke eq-gelb">noch nicht bestätigt</span><span>Sondertilgung in diesem Monat: <b>${eur2(km.sonderPlan)}</b></span>
+          <button type="button" class="eq-btn zweit eq-km-sok" id="kzSonderOk">Sondertilgung bestätigen</button></div>`
+        : km.sonderBestaetigt > 0 ? `<div class="eq-km-sonder"><span class="eq-marke gut">bestätigt</span><span>Sonderzahlung in diesem Monat: <b>${eur2(km.sonderBestaetigt)}</b></span></div>`
         : naechste ? `<div class="eq-km-sonder"><span class="eq-marke eq-gelb">geplant</span><span>Nächste Sondertilgung: <b>${eur2(naechste.sonder)}</b> im ${esc(kzMonatsText(naechste))}</span></div>` : ""}
       <button type="button" class="eq-btn ${rec ? "zweit " : ""}eq-km-knopf" id="kzMonat" data-gebucht="${rec ? "1" : "0"}">${rec ? "Zurücknehmen" : "Als gezahlt markieren"}</button>
     </div>`;
@@ -10461,7 +10802,7 @@
     const max = Math.max(1, ...Object.values(jahre).map(y => y.z + y.t));
     const zeilen = [];
     L.slice().reverse().forEach(e => {
-      if (kzSonderPlan(e)) zeilen.push(`<div class="eq-kz-z"><div class="eq-kz-tx"><b>${esc(kzMonatsText(e))} · Sondertilgung</b><span>laut Plan · nicht bestätigt</span></div>
+      if (e.sonder > 0) zeilen.push(`<div class="eq-kz-z eq-kz-offen"><div class="eq-kz-tx"><b>${esc(kzMonatsText(e))} · Sondertilgung</b><span>vereinbart · nicht bestätigt, zählt nicht</span></div>
         <div class="eq-kz-w"><b>${eur2(e.sonder)}</b><span>Tilgung ${eur2(e.sonder)}</span></div></div>`);
       e.sonderRec.forEach(z => zeilen.push(`<div class="eq-kz-z ok"><div class="eq-kz-tx"><b>${esc(kzMonatsText(e))} · Sonderzahlung</b><span>${esc(["am " + dateDE(z.datum), z.notiz || ""].filter(Boolean).join(" · "))}</span></div>
         <div class="eq-kz-w"><b>${eur2(z.betrag)}</b><span>Tilgung ${eur2(z.betrag)}${z.rest_danach != null ? " · Rest " + eur(z.rest_danach) : ""}</span></div>
@@ -10514,6 +10855,7 @@
         }
       }
       if (error || (typeof data === "string")) { b.disabled = false; b.textContent = "Erneut versuchen"; showToast(error ? window.fehlerText(error) : data === "gesperrt" ? "Mit dem aktuellen Tarif kannst du gerade nichts ändern." : "Die Raten ließen sich nicht speichern."); return; }
+      if (liste.length) { const e = liste[liste.length - 1]; try { await kreditRateSpeichern(kr, { jahr: e.j, monat: e.m, betrag: e.betrag, zins: e.zins, tilgung: e.tilgung, restNach: e.rest }, true); } catch (_) { /* Raten sind gespeichert; der Kontostand folgt beim nächsten Buchen */ } }
       try { await window.nachSpeichern(); } catch (_) { showToast(NEULADEN_HINWEIS); return; }
       showToast("Gespeichert: " + mehrzahl(liste.length, "Rate", "Raten") + " als gezahlt markiert.");
       danach();
@@ -10543,6 +10885,15 @@
       catch (e) { knopf.disabled = false; knopf.textContent = vorher; showToast(kzFehler(e)); return; }
       try { await window.nachSpeichern(); } catch (_) { showToast(NEULADEN_HINWEIS); return; }
       showToast(meldung);
+      neu();
+    };
+    const sok = sh.querySelector("#kzSonderOk");
+    if (sok) sok.onclick = async () => {
+      if (istGesperrt()) { closeSheet(); openUpgradeSheet("gesperrt"); return; }
+      sok.disabled = true; sok.textContent = "Speichere…";
+      try { await kreditSonderBestaetigen(kr, kreditMonat(kr)); } catch (e) { sok.disabled = false; sok.textContent = "Sondertilgung bestätigen"; showToast(kzFehler(e)); return; }
+      try { await window.nachSpeichern(); } catch (_) { showToast(NEULADEN_HINWEIS); return; }
+      showToast("Gespeichert: Sondertilgung ist bestätigt.");
       neu();
     };
     const mb = sh.querySelector("#kzMonat");
@@ -11758,7 +12109,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=94";
+      sc.src = "./pdf-lib.min.js?v=95";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13951,6 +14302,32 @@
   /* ---------- DETAIL-SHEETS ---------- */
   // opt.geradeGeaendert: Das Fenster zeigt den Stand direkt nach „Eingegangen" oder „Zurücknehmen".
   // Der Knopf an derselben Stelle ist dann kurz gesperrt, damit ein zweites Tippen nichts zurückdreht.
+  // v=95 A4: Welche Angaben fehlen bei einer Einheit? Vermietet: Mieter, Einzug, Fläche, Kaution, Vertragsdatum,
+  // Steuer-ID (für das Kautionskonto) und ein Kontakt. Frei: nur die Fläche.
+  function einheitFehlt(u) {
+    const v = u.vertrag || {}, f = [];
+    if (!(Number(u.flaeche) > 0)) f.push("Fläche");
+    if (u.status !== "vermietet") return f;
+    if (!String(u.mieter || "").trim()) f.push("Mieter");
+    if (!u.einzug) f.push("Einzug");
+    if (v.kaution == null || v.kaution === "") f.push("Kaution");
+    if (!v.vertragsdatum) f.push("Vertragsdatum");
+    if (!v.steuer_id) f.push("Steuer-ID");
+    if (!String(v.telefon || "").trim() && !String(v.email || "").trim()) f.push("Telefon oder E-Mail");
+    return f;
+  }
+  // Steuerliche Identifikationsnummer: 11 Ziffern, erste nicht 0, Prüfziffer nach ISO 7064 (Mod 11, 10)
+  function steuerIdPruefen(roh) {
+    const d = String(roh || "").replace(/\D/g, "");
+    if (!d) return { ok: true, wert: "" };
+    if (d.length !== 11 || d[0] === "0") return { ok: false, wert: d };
+    let p = 10;
+    for (let i = 0; i < 10; i++) { let s = (Number(d[i]) + p) % 10; if (s === 0) s = 10; p = (s * 2) % 11; }
+    const pz = (11 - p) % 10;
+    return { ok: pz === Number(d[10]), wert: d };
+  }
+  const steuerIdText = (d) => String(d || "").replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3 $4");
+
   function openUnitSheet(s, u, opt) {
     if (!u) return;
     opt = opt || {};
@@ -14016,8 +14393,13 @@
         <button type="button" class="eq-btn zweit" data-miete="1">Schon eingegangen</button></div>`;
     }
 
+    const fehlt = einheitFehlt(u);
     const body = `
       ${zustand}
+      ${fehlt.length ? `<div class="eq-zustand achtung eq-fehlt-box"><div class="eq-zustand-tx">
+          <div class="eq-zustand-t">${fehlt.length === 1 ? "Eine Angabe fehlt noch" : fehlt.length + " Angaben fehlen noch"}</div>
+          <div class="eq-zustand-d">${fehlt.map(x => `<span>${esc(x)}</span>`).join(" · ")}</div></div>
+        <button type="button" class="eq-btn zweit" id="efFehlt">Ergänzen</button></div>` : ""}
       <div class="eq-werte eq-werte-block">
         <div><span>Warmmiete</span><b>${eur(inc.gesamt)}</b></div>
         <div><span>Ertrag${s.nkAlsPuffer ? " ohne Nebenkosten" : ""}</span><b>${eur(ertrag)}</b></div>
@@ -14036,6 +14418,7 @@
       <div class="card-t" style="font-size:14px;margin:20px 0 6px">Vertrag</div>
       ${kv("Miete fällig am", Math.min(31, Math.max(1, Math.round(Number(u.zahltag) || 1))) + ". des Monats")}
       ${kv("Kaution", v.kaution != null ? eur(v.kaution) : "—", v.kaution == null)}
+      ${on ? kv("Steuer-ID für die Kaution", v.steuer_id ? steuerIdText(v.steuer_id) : "—", !v.steuer_id) : ""}
       ${kv("Vertragsdatum", v.vertragsdatum ? dateDE(v.vertragsdatum) : "—", !v.vertragsdatum)}
       ${kv("Laufzeit", v.laufzeit ? esc(v.laufzeit) : "—", !v.laufzeit)}
       ${kv("Kündigungsfrist", v.kuendigungsfrist ? esc(v.kuendigungsfrist) : "—", !v.kuendigungsfrist)}
@@ -14047,6 +14430,7 @@
     const usH = usKautionHinweis(s);
     if (usH) { const b = sh.querySelector(".sheet-b") || sh; b.insertBefore(usH, b.querySelector(".eq-fuss")); }
     sh.querySelector("#efEdit").onclick = () => openUnitEdit(s, u, false);
+    { const fb = sh.querySelector("#efFehlt"); if (fb) fb.onclick = () => openUnitEdit(s, u, false); }
     dokEinheitFuellen(sh, s, u);
     // Mieteingang in einem Schritt bestätigen oder zurücknehmen; danach zeigt das Fenster den neuen Stand
     const mb = sh.querySelector("[data-miete]");
@@ -14432,6 +14816,8 @@
       ${ef("E-Mail", "v_email", v.email || "", "email")}
       ${efTitel("Vertrag")}
       ${ef("Kaution", "v_kaution", v.kaution ?? "", "number", { einheit: "€", min: 0 })}
+      ${ef("Steuer-ID des Mieters", "v_steuer_id", steuerIdText(v.steuer_id || ""), "text", { platzhalter: "12 345 678 901",
+        hinweis: "Steuerliche Identifikationsnummer, 11 Ziffern. Die Bank braucht sie für das Kautionskonto." })}
       ${ef("Vertragsdatum", "v_vertragsdatum", v.vertragsdatum || "", "date")}
       ${ef("Laufzeit", "v_laufzeit", v.laufzeit || "", "text", { platzhalter: "z. B. unbefristet" })}
       ${ef("Kündigungsfrist", "v_kuendigungsfrist", v.kuendigungsfrist || "", "text", { platzhalter: "z. B. 3 Monate" })}
@@ -14458,7 +14844,9 @@
         zahltag: Math.min(31, Math.max(1, Math.round(Number(w.zahltag)) || 1)),
         personen: w.personen ? Math.max(1, Math.round(Number(w.personen))) : null,
         vertrag: {
+          ...v,
           kaution: zahl(w.v_kaution),
+          steuer_id: steuerIdPruefen(w.v_steuer_id).wert || null,
           vertragsdatum: text(w.v_vertragsdatum),
           laufzeit: text(w.v_laufzeit),
           kuendigungsfrist: text(w.v_kuendigungsfrist),
@@ -14469,8 +14857,12 @@
       else { o.kalt_pro_m2 = zahl(w.kalt_pro_m2); o.nk_pro_m2 = zahl(w.nk_pro_m2); }
       return o;
     };
+    { const f = sheet.querySelector('[data-f="v_steuer_id"]'); if (f) { f.setAttribute("inputmode", "numeric"); f.setAttribute("autocomplete", "off"); } }
     efBind(sheet,
-      async (w) => neu ? await neueEinheit(s._id, bauen(w)) : await speichereEinheit(u._id, bauen(w)),
+      async (w) => {
+        if (!plan && !steuerIdPruefen(w.v_steuer_id).ok) throw Object.assign(new Error("steuer_id"), { eqText: "Die Steuer-ID stimmt nicht: Sie hat 11 Ziffern, beginnt nicht mit 0, und die letzte Ziffer ist eine Prüfziffer. Prüf die Eingabe." });
+        return neu ? await neueEinheit(s._id, bauen(w)) : await speichereEinheit(u._id, bauen(w));
+      },
       neu ? null : async () => await loescheEinheit(u._id),
       "Einheit endgültig löschen?");
   }
@@ -14499,7 +14891,7 @@
       ${plan ? "" : `${efTitel("Kontostand der Bank")}
       ${ef("Restschuld laut Bank", "rest_stand_betrag", kr && kr.restStand ? kr.restStand.betrag : "", "number",
         { einheit: "€", min: 0, hinweis: "Trägst du sie ein, zeigt ESTRIQ diesen Stand und rechnet von dort weiter. Leer lassen, wenn ESTRIQ selbst rechnen soll." })}
-      ${ef("Stand vom", "rest_stand_datum", kr && kr.restStand ? kr.restStand.datum : "", "date")}`}
+      ${ef("Stand vom", "rest_stand_datum", kr && kr.restStand ? kr.restStand.datum : "", "date", { hinweis: "Der Stand gilt nach der letzten Rate, die die Bank bis zu diesem Tag abgebucht hat." })}`}
       ${efTitel("Sondertilgung")}
       ${ef("Betrag je Zahlung", "st_betrag", st ? st.betrag : "", "number",
         { einheit: "€", min: 0, hinweis: "Leer lassen, wenn keine Sondertilgung vereinbart ist" })}
@@ -14542,7 +14934,7 @@
         sondertilgung: (betrag && monate.length) ? { betrag, monate } : null
       };
       // Der Kontostand der Bank steht im Projekt nicht im Fenster und bleibt deshalb unberührt
-      if (!plan) { o.rest_stand_betrag = zahl(w.rest_stand_betrag); o.rest_stand_datum = text(w.rest_stand_datum); }
+      if (!plan) { o.rest_stand_betrag = zahl(w.rest_stand_betrag); o.rest_stand_datum = kzStandDatum(text(w.rest_stand_datum), text(w.start)); }
       return o;
     };
     efBind(sheet,
