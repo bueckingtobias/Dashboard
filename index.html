@@ -3351,6 +3351,38 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
   #app .eq-kpi-mini.eq-sp{height:40px;left:16px;right:16px;bottom:12px}
   #app .eq-kpi-mini.eq-sp-fest{height:56px}
 }
+/* ---------- v=102: mehrere Rechnungen auf einmal ---------- */
+.sheet .eq-rn-knoepfe{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sheet .eq-rn-knoepfe .eq-btn{min-height:48px;width:100%}
+.sheet .eq-mrn-wahl{display:flex;flex-direction:column;gap:8px;padding:14px;border:1.5px dashed var(--eq-linie-feld);border-radius:var(--r-sm,14px)}
+.sheet .eq-mrn-wahl.eq-mrn-drueber{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 8%,transparent)}
+.sheet .eq-mrn-alle{margin-top:10px}
+.sheet .eq-mrn-liste{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.sheet .eq-mrn-z{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:var(--r-sm,14px);background:var(--eq-mulde,var(--surface-2))}
+.sheet .eq-mrn-z.eq-mrn-fehlt{box-shadow:inset 3px 0 0 var(--warn)}
+.sheet .eq-mrn-kopf{display:flex;align-items:center;gap:10px;min-width:0}
+.sheet .eq-mrn-n{display:flex;flex-direction:column;min-width:0;flex:1}
+.sheet .eq-mrn-n b{font-size:var(--eq-t-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet .eq-mrn-n small{font-size:var(--eq-t-1);color:var(--softer)}
+.sheet .eq-mrn-weg{flex:none;width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:var(--soft);font-size:18px;cursor:pointer}
+.sheet .eq-mrn-weg:hover{background:var(--surface-2);color:var(--text)}
+.sheet .eq-mrn-st{font-size:var(--eq-t-1);color:var(--soft)}
+.sheet .eq-mrn-felder{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sheet .eq-mrn-f{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:var(--eq-t-1);color:var(--soft)}
+.sheet .eq-mrn-f .ef-i{font-size:16px;min-height:44px;width:100%}
+.sheet .eq-mrn-hw:empty{display:none}
+.sheet .eq-mrn-hw{display:flex;flex-direction:column;gap:6px}
+.sheet .eq-mrn-h{font-size:var(--eq-t-1);line-height:1.45;padding-left:10px;border-left:3px solid var(--stroke-2)}
+.sheet .eq-mrn-h.gut{border-left-color:var(--ok)}
+.sheet .eq-mrn-h.achtung{border-left-color:var(--warn)}
+.sheet .eq-mrn-fuss{display:flex;flex-wrap:wrap;gap:4px 18px}
+.sheet .eq-mrn-summe{display:flex;flex-direction:column;gap:4px;margin-top:14px;font-size:var(--eq-t-2)}
+.sheet .eq-mrn-summe span{font-size:var(--eq-t-1);color:var(--soft)}
+#mrnGw:not(:empty){margin-top:12px}
+@media (max-width:599px){
+  .sheet .eq-mrn-felder{grid-template-columns:1fr}
+  .sheet .eq-rn-knoepfe{grid-template-columns:1fr}
+}
 /* ---------- 6. Raster für große Bildschirme (v=87) ----------
    iPad quer, MacBook, großer Monitor: Die Seite ist ein Raster aus 12 Spalten.
    Breite Bausteine (Hauptkarte, Wasserfall, Vermögen, Tabellen, Kredite) bleiben
@@ -4335,10 +4367,10 @@ select.ef-i option{background:var(--panel-solid);color:var(--text)}
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="./data-loader.js?v=101"></script>
-<script src="./data-save.js?v=101"></script>
-<script src="./finance-engine.js?v=101"></script>
-<script src="./app.js?v=101"></script>
+<script src="./data-loader.js?v=102"></script>
+<script src="./data-save.js?v=102"></script>
+<script src="./finance-engine.js?v=102"></script>
+<script src="./app.js?v=102"></script>
 
 <script>
 /* =====================================================================

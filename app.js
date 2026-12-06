@@ -4771,7 +4771,8 @@
       <div id="hwAngebote"><div class="note">Wird geladen…</div></div>
       ${efTitel("Rechnungen")}
       ${rechnungen}
-      <button type="button" class="eq-btn eq-breit" id="addRn">+ Rechnung erfassen</button>
+      <div class="eq-rn-knoepfe"><button type="button" class="eq-btn" id="addRn">+ Rechnung erfassen</button>
+        <button type="button" class="eq-btn zweit" id="addRnMehr">Mehrere hochladen</button></div>
       ${efTitel("Nächste Schritte")}
       <div class="gw-schritte">
         ${schritte.map(x => `<div class="gw-schritt ${x.ok ? "ok" : "warn"}">
@@ -4782,6 +4783,7 @@
     const unter = [g.gewerk, s.name, g.auftrag_am ? "Auftrag vom " + dateDE(g.auftrag_am) : ""].filter(Boolean).join(" · ");
     const sheet = openSheet(g.name || "Handwerker", unter, (hatModul() ? "" : `<div class="gw-hinweis" style="margin:0 0 14px">${NUR_LESEN}</div>`) + body);
     sheet.querySelector("#addRn").onclick = () => openRechnungEdit(s, g, null, true);
+    { const m = sheet.querySelector("#addRnMehr"); if (m) m.onclick = () => openRechnungenMehrere(s, g); }
     hwDokFuellen(sheet, s, g);
     sheet.querySelector("#gwEdit").onclick = () => openGewerkEdit(s, g, false);
     sheet.querySelector("#gwFortschritt").onclick = () => openGewerkEdit(s, g, false, { feld: "fortschritt" });
@@ -12696,7 +12698,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=101";
+      sc.src = "./pdf-lib.min.js?v=102";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13426,6 +13428,221 @@
     });
   }
 
+  /* ---------- MEHRERE RECHNUNGEN AUF EINMAL (v=102) ---------- */
+  // Dateien wählen (oder am Mac hineinziehen) → jede wird nacheinander gelesen → Liste prüfen → alles mit einem Knopf speichern.
+  // Abgleich in der Liste: doppelte Rechnungen (schon erfasst oder zweimal gewählt) und die Abzüge von Abschlags- und
+  // Schlussrechnungen gegen erfasste und mitgewählte Rechnungen.
+  const MRN_MAX = 20;
+  const mrnZahl = (v) => {
+    let t = String(v == null ? "" : v).replace(/[€\s ]/g, "").replace(/^−/, "-");
+    if (!t) return null;
+    if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+    const n = Number(t);
+    return isFinite(n) ? Math.round(n * 100) / 100 : null;
+  };
+  const mrnText = (n) => n == null ? "" : n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function openRechnungenMehrere(s, g) {
+    if (istGesperrt()) { openUpgradeSheet("gesperrt"); return; }
+    if (!pruefeModul("gewerke")) return;
+    const liste = [];   // { id, f, st: lesen|fertig|fehler|gross, r, el }
+    let nr = 0, laeuft = false, speichert = false;
+    const body = `
+      <div class="eq-mrn-wahl" id="mrnZone">
+        <label class="eq-btn eq-breit" for="mrnDatei">Rechnungen auswählen</label>
+        <input type="file" id="mrnDatei" class="eq-dok-input" multiple accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.heic,.webp">
+        <div class="ef-h">PDF oder Foto, höchstens ${MRN_MAX} auf einmal, je Datei höchstens 15 MB. ESTRIQ liest Betrag, Datum und Nummer und gleicht Abschläge ab – du prüfst und speicherst.</div>
+      </div>
+      <label class="eq-ocr-cb eq-mrn-alle" hidden><input type="checkbox" id="mrnAlleBezahlt"><span>Alle als bezahlt markieren</span></label>
+      <div class="eq-mrn-liste" id="mrnListe"></div>
+      <div id="mrnGw"></div>
+      <div class="eq-mrn-summe" id="mrnSumme" role="status" hidden></div>
+      <div class="ef-actions eq-fest"><div class="ef-msg" id="mrnMsg" role="status"></div>
+        <div class="ef-knoepfe"><button type="button" class="ef-save" id="mrnSpeichern" disabled>Speichern</button></div></div>`;
+    const sheet = openSheet("Mehrere Rechnungen hochladen", g.name, body);
+    const host = sheet.querySelector("#mrnListe"), datei = sheet.querySelector("#mrnDatei"), knopf = sheet.querySelector("#mrnSpeichern");
+    const bisher = g.rechnungen || [];
+    const wert = (x, k) => { const e = x.el.querySelector(`[data-m="${k}"]`); return e ? (e.type === "checkbox" ? e.checked : e.value) : null; };
+    const aktive = () => liste.filter(x => x.st !== "gross" && wert(x, "mit"));
+    const brutto = (t, v) => v == null ? null : Math.round(v * (t.netto ? 1.19 : 1) * 100) / 100;
+
+    const zeile = (x) => {
+      const typ = dokTyp({ mime: x.f.type, dateiname: x.f.name });
+      const el = document.createElement("div");
+      el.className = "eq-mrn-z";
+      el.innerHTML = `<div class="eq-mrn-kopf"><span class="eq-dok-typ" data-typ="${esc(typ)}">${esc(typ)}</span>
+          <span class="eq-mrn-n"><b>${esc(x.f.name)}</b><small>${esc(dokGroesse(x.f.size))}</small></span>
+          <button type="button" class="eq-mrn-weg" aria-label="${esc(x.f.name + " entfernen")}">✕</button></div>
+        <div class="eq-mrn-st" data-st>${x.st === "gross" ? "Zu groß (höchstens 15 MB) – wird nicht gespeichert." : "Wartet…"}</div>
+        <div class="eq-mrn-felder"${x.st === "gross" ? " hidden" : ""}>
+          <label class="eq-mrn-f"><span>Betrag (brutto)</span><span class="ef-mit-e"><input class="ef-i" type="text" inputmode="decimal" data-m="betrag" autocomplete="off"><span class="ef-e">€</span></span></label>
+          <label class="eq-mrn-f"><span>Rechnungsdatum</span><input class="ef-i" type="date" data-m="datum"></label>
+          <label class="eq-mrn-f"><span>Bezeichnung</span><input class="ef-i" type="text" data-m="bezeichnung" maxlength="200"></label>
+          <label class="eq-mrn-f"><span>Belegnummer</span><input class="ef-i" type="text" data-m="beleg" maxlength="80"></label>
+        </div>
+        <div class="eq-mrn-hw" data-hw></div>
+        <div class="eq-mrn-fuss"${x.st === "gross" ? " hidden" : ""}>
+          <label class="eq-ocr-cb"><input type="checkbox" data-m="bezahlt"><span>schon bezahlt</span></label>
+          <label class="eq-ocr-cb"><input type="checkbox" data-m="mit" checked><span>speichern</span></label></div>`;
+      el.querySelector(".eq-mrn-weg").onclick = () => { const i = liste.indexOf(x); if (i >= 0) liste.splice(i, 1); el.remove(); pruefen(); };
+      el.querySelectorAll("input").forEach(i => i.addEventListener(i.type === "checkbox" ? "change" : "input", () => { if (i.dataset.m === "mit" || i.dataset.m === "betrag" || i.dataset.m === "beleg" || i.dataset.m === "datum" || i.dataset.m === "bezahlt") pruefen(); }));
+      return el;
+    };
+
+    // Abgleich über die ganze Liste: doppelt? Abzüge gefunden? Danach Summe und Vorschlag für den Handwerker
+    const pruefen = () => {
+      const akt = aktive();
+      liste.forEach(x => {
+        const hw = x.el.querySelector("[data-hw]"); if (!hw) return;
+        if (x.st === "gross") { hw.innerHTML = ""; return; }
+        const b = mrnZahl(wert(x, "betrag")), d = wert(x, "datum"), n = String(wert(x, "beleg") || "").trim().toLowerCase();
+        const hinweise = [];
+        const gleich = (y) => (n && String(y.beleg || "").trim().toLowerCase() === n) || (b != null && d && Math.abs((Number(y.betrag) || 0) - b) < 0.01 && String(y.datum || "").slice(0, 10) === d);
+        const alt = bisher.find(gleich);
+        if (alt) hinweise.push(["achtung", "Schon erfasst? Es gibt eine Rechnung " + (alt.beleg ? "Nr. " + alt.beleg + " " : "") + "vom " + (alt.datum ? datumKurz(alt.datum) : "–") + " über " + eur2(Number(alt.betrag) || 0) + "."]);
+        const zwilling = liste.find(y => y !== x && liste.indexOf(y) < liste.indexOf(x) && y.st !== "gross" && gleich({ beleg: wert(y, "beleg"), betrag: mrnZahl(wert(y, "betrag")), datum: wert(y, "datum") }));
+        if (zwilling) hinweise.push(["achtung", "Doppelt gewählt? Gleiche Rechnung wie „" + zwilling.f.name + "“."]);
+        const t = x.r && x.r.teil;
+        if (t) {
+          const teile = [];
+          if (t.kumuliert != null) teile.push("Leistungsstand " + eur2(brutto(t, t.kumuliert)) + (g.soll > 0 ? " (" + Math.min(999, Math.round(brutto(t, t.kumuliert) / g.soll * 100)) + " % vom Angebot)" : ""));
+          if (t.abzuege.length) {
+            const andere = bisher.map(y => ({ betrag: Number(y.betrag) || 0, wo: "erfasst" }))
+              .concat(akt.filter(y => y !== x).map(y => ({ betrag: mrnZahl(wert(y, "betrag")), wo: "in dieser Liste" })).filter(y => y.betrag != null));
+            const genutzt = new Set();
+            let gefunden = 0, inListe = 0;
+            t.abzuege.forEach(a => {
+              const i = andere.findIndex((y, k) => !genutzt.has(k) && [a.betrag, a.betrag * 1.19].some(v => Math.abs(y.betrag - v) < 1.01));
+              if (i >= 0) { genutzt.add(i); gefunden++; if (andere[i].wo !== "erfasst") inListe++; }
+            });
+            teile.push("abgezogen " + eur2(brutto(t, t.summeAbz) || 0));
+            hinweise.push([gefunden === t.abzuege.length ? "gut" : "achtung", (t.typ === "schluss" ? "Schlussrechnung" : "Abschlag" + (t.nr ? " " + t.nr : "")) + ": " + teile.join(", ") + ". " +
+              (gefunden === t.abzuege.length ? "✓ Alle " + t.abzuege.length + " Abzüge gefunden" + (inListe ? ", davon " + inListe + " in dieser Liste" : "") + "."
+                : "? " + (t.abzuege.length - gefunden) + " von " + t.abzuege.length + " Abzügen nicht gefunden – fehlt eine frühere Rechnung?")]);
+          } else if (teile.length) hinweise.push(["", (t.typ === "schluss" ? "Schlussrechnung" : "Abschlag" + (t.nr ? " " + t.nr : "")) + ": " + teile.join(", ") + "."]);
+          if (t.stimmt === false) hinweise.push(["achtung", "Leistungsstand minus Abzüge ergibt nicht den Zahlbetrag – bitte prüfen."]);
+        }
+        hw.innerHTML = hinweise.map(h => `<div class="eq-mrn-h ${h[0]}">${esc(h[1])}</div>`).join("");
+      });
+      // Vorschlag für den Handwerker
+      const gw = sheet.querySelector("#mrnGw");
+      const teile = akt.map(x => x.r && x.r.teil).filter(Boolean);
+      const schluss = teile.some(t => t.typ === "schluss");
+      const pct = g.soll > 0 ? Math.max(0, ...teile.filter(t => t.kumuliert != null).map(t => Math.min(100, Math.round(brutto(t, t.kumuliert) / g.soll * 100)))) : 0;
+      const alt = gw.querySelector("input"), war = alt ? alt.checked : true;
+      gw.innerHTML = schluss && g.status !== "fertig"
+        ? `<label class="eq-ocr-cb"><input type="checkbox" data-gw='${esc(JSON.stringify({ status: "fertig", fortschritt: 100 }))}'${war ? " checked" : ""}><span>Handwerker als abgeschlossen markieren (Baufortschritt 100 %)</span></label>`
+        : !schluss && pct > g.fortschritt + 1
+          ? `<label class="eq-ocr-cb"><input type="checkbox" data-gw='${esc(JSON.stringify({ fortschritt: pct }))}'${war ? " checked" : ""}><span>Baufortschritt auf ${pct} % setzen (bisher ${Math.round(g.fortschritt)} %)</span></label>` : "";
+      // Summe
+      const sm = sheet.querySelector("#mrnSumme");
+      const gueltig = akt.filter(x => mrnZahl(wert(x, "betrag")) != null);
+      const summe = gueltig.reduce((a, x) => a + mrnZahl(wert(x, "betrag")), 0), bez = gueltig.filter(x => wert(x, "bezahlt")).length;
+      const vorher = bisher.reduce((a, x) => a + (Number(x.betrag) || 0), 0);
+      sm.hidden = !liste.length;
+      sm.innerHTML = gueltig.length ? `<b>${esc(mehrzahl(gueltig.length, "Rechnung", "Rechnungen"))} · zusammen ${esc(eur2(summe))}</b><span>${esc(bez ? "davon " + bez + " bezahlt" : "alle noch offen")}</span>` +
+        (g.soll > 0 && vorher + summe > g.soll + 1 ? `<span class="eq-mrn-h achtung">Danach liegen alle Rechnungen ${esc(eur(vorher + summe - g.soll))} über dem Angebot.</span>` : "") : `<span>Noch keine Rechnung mit Betrag.</span>`;
+      sheet.querySelector(".eq-mrn-alle").hidden = liste.filter(x => x.st !== "gross").length < 2;
+      const offen = liste.some(x => x.st === "wartet" || x.st === "lesen"), fehlt = akt.some(x => mrnZahl(wert(x, "betrag")) == null);
+      knopf.disabled = speichert || offen || !akt.length || fehlt;
+      knopf.textContent = offen ? "Wird noch gelesen…" : akt.length ? mehrzahl(akt.length, "Rechnung", "Rechnungen") + " speichern" : "Speichern";
+      sheet.querySelector("#mrnMsg").textContent = !offen && fehlt ? "Bei einer Rechnung fehlt der Betrag." : "";
+    };
+
+    // Nacheinander lesen (die Erkennung ist schwer – parallel würde das iPhone bremsen)
+    const lesen = async () => {
+      if (laeuft) return;
+      laeuft = true;
+      for (;;) {
+        const x = liste.find(y => y.st === "wartet");
+        if (!x || !sheet.isConnected) break;
+        x.st = "lesen";
+        const st = x.el.querySelector("[data-st]");
+        const zeig = (m) => { if (st) st.textContent = m; };
+        zeig("Wird gelesen…");
+        pruefen();
+        try {
+          const { text, art } = await belegText(x.f, (m) => { const p = m.progress > 0 && m.progress < 1 ? " · " + Math.round(m.progress * 100) + " %" : ""; zeig(({ "loading tesseract core": "Erkennung wird geladen", "loading language traineddata": "Sprache wird geladen", "initializing api": "Erkennung startet", "recognizing text": "Text wird erkannt" }[m.status] || m.status) + p); });
+          const r = belegAuswerten(text, D && D.abo && D.abo.firma);
+          x.r = r; x.st = "fertig";
+          const setze = (k, v) => { const e = x.el.querySelector(`[data-m="${k}"]`); if (e && v != null && v !== "" && !e.value) e.value = v; };
+          setze("betrag", mrnText(r.betrag));
+          setze("datum", r.datum);
+          setze("beleg", r.nummer);
+          setze("bezeichnung", r.teil && r.teil.typ ? (r.teil.typ === "schluss" ? "Schlussrechnung" : "Abschlag" + (r.teil.nr ? " " + r.teil.nr : "")) : (r.firma || dokTitelVon(x.f)));
+          const was = [r.betrag != null ? "Betrag" : "", r.datum ? "Datum" : "", r.nummer ? "Nummer" : ""].filter(Boolean);
+          zeig(was.length ? "Erkannt " + (art === "pdf" ? "aus dem PDF" : art === "scan" ? "im Scan" : "im Foto") + ": " + was.join(", ") + " – bitte prüfen." : "Nichts Eindeutiges erkannt – bitte von Hand eintragen.");
+          if (r.betrag == null) x.el.classList.add("eq-mrn-fehlt");
+          // Schon erfasst (gleiche Nummer oder gleicher Betrag am gleichen Tag)? Dann zunächst nicht speichern
+          const n = String(r.nummer || "").trim().toLowerCase();
+          if (bisher.some(y => (n && String(y.beleg || "").trim().toLowerCase() === n) || (r.betrag != null && r.datum && Math.abs((Number(y.betrag) || 0) - r.betrag) < 0.01 && String(y.datum || "").slice(0, 10) === r.datum))) {
+            const c = x.el.querySelector('[data-m="mit"]'); if (c) c.checked = false;
+          }
+        } catch (_) {
+          x.st = "fehler";
+          zeig("Ließ sich nicht lesen – bitte von Hand eintragen. Die Datei wird trotzdem gespeichert.");
+          const e = x.el.querySelector('[data-m="bezeichnung"]'); if (e && !e.value) e.value = dokTitelVon(x.f);
+        }
+        pruefen();
+      }
+      laeuft = false;
+      pruefen();
+    };
+    const dazu = (files) => {
+      const neu = [...(files || [])];
+      if (!neu.length) return;
+      const platz = MRN_MAX - liste.length;
+      if (neu.length > platz) showToast("Höchstens " + MRN_MAX + " Rechnungen auf einmal – " + (neu.length - Math.max(0, platz)) + " nicht übernommen.");
+      neu.slice(0, Math.max(0, platz)).forEach(f => {
+        const x = { id: ++nr, f, st: f.size > DOK_MAX ? "gross" : "wartet", r: null };
+        x.el = zeile(x);
+        liste.push(x); host.appendChild(x.el);
+      });
+      sheet.querySelector('label[for="mrnDatei"]').textContent = "Weitere Rechnungen hinzufügen";
+      { const bd = sheet.closest(".sheet-bd"); if (bd) bd._geaendert = true; }   // Schließen fragt nach
+      pruefen();
+      lesen();
+    };
+    datei.addEventListener("change", () => { dazu(datei.files); datei.value = ""; });
+    const zone = sheet.querySelector("#mrnZone");
+    zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("eq-mrn-drueber"); });
+    zone.addEventListener("dragleave", () => zone.classList.remove("eq-mrn-drueber"));
+    zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("eq-mrn-drueber"); dazu(e.dataTransfer && e.dataTransfer.files); });
+    sheet.querySelector("#mrnAlleBezahlt").addEventListener("change", (e) => { liste.forEach(x => { const c = x.el.querySelector('[data-m="bezahlt"]'); if (c) c.checked = e.target.checked; }); pruefen(); });
+
+    knopf.onclick = async () => {
+      if (knopf.disabled || speichert) return;
+      const akt = aktive().slice().sort((a, b) => String(wert(a, "datum") || "9").localeCompare(String(wert(b, "datum") || "9")));
+      if (!akt.length) return;
+      speichert = true; knopf.disabled = true;
+      const msg = sheet.querySelector("#mrnMsg");
+      const fehler = [];
+      let ok = 0;
+      for (let i = 0; i < akt.length; i++) {
+        const x = akt[i];
+        msg.textContent = "Speichere " + (i + 1) + " von " + akt.length + "…";
+        try {
+          const werte = { gewerk_id: g.id, betrag: mrnZahl(wert(x, "betrag")) || 0, datum: wert(x, "datum") || null, bezahlt: !!wert(x, "bezahlt"),
+            bezeichnung: String(wert(x, "bezeichnung") || "").trim() || null, beleg: String(wert(x, "beleg") || "").trim() || null };
+          const { data, error } = await window.sb.from("rechnungen").insert(werte).select("id").single();
+          if (error) throw error;
+          ok++;
+          x.el.querySelector('[data-m="mit"]').checked = false;   // nicht doppelt speichern, falls danach etwas schiefgeht
+          try {
+            await dokDateiSpeichern(s, x.f, { art: "handwerker", gewerk_id: g.id, rechnung_id: data && data.id, betrag: werte.betrag, datum: werte.datum, titel: dokTitelVon(x.f) || werte.bezeichnung || "Rechnung" });
+          } catch (e) { fehler.push(x.f.name + ": Beleg nicht gespeichert (" + ((e && e.eqText) || window.fehlerText(e)) + ")"); }
+        } catch (e) { fehler.push(x.f.name + ": " + ((e && e.eqText) || window.fehlerText(e))); }
+      }
+      const gwc = sheet.querySelector("#mrnGw input");
+      if (ok && gwc && gwc.checked) { try { await window.speichereGewerk(g.id, JSON.parse(gwc.dataset.gw)); } catch (_) {} }
+      try { await window.nachSpeichern(); } catch (_) {}
+      speichert = false;
+      if (fehler.length && !ok) { msg.textContent = fehler.join(" · "); pruefen(); return; }
+      showToast(fehler.length ? "Gespeichert: " + ok + " von " + akt.length + " – " + fehler.join(" · ") : "Gespeichert: " + mehrzahl(ok, "Rechnung", "Rechnungen") + ".");
+      hwZurueck(s, g.id);
+    };
+    pruefen();
+  }
+
   // Rechnung eines Handwerkers erfassen oder bearbeiten – mit Beleg (PDF oder Foto) und „bezahlt“
   function openRechnungEdit(s, g, r, neu) {
     if (!pruefeModul("gewerke")) return;
@@ -13500,7 +13717,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "101";
+  const OCR_V = "102";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
