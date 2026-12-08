@@ -10889,7 +10889,13 @@
       let zins, til;
       if (rec) { zins = Number(rec.zins) || 0; til = Number(rec.tilgung) || 0; }
       else { zins = kzR2(restVor * i); til = kzR2(Math.max(0, Math.min(rate - zins, restVor))); }
-      let rest = rec && rec.rest_danach != null ? Number(rec.rest_danach) : kzR2(Math.max(0, restVor - til));
+      let rest = kzR2(Math.max(0, restVor - til));
+      if (rec && rec.rest_danach != null) {
+        // Fassungen vor v=95 zogen beim Buchen der Rate die vereinbarte Sondertilgung schon mit ab. Die zählt aber erst,
+        // wenn sie als Sonderzahlung bestätigt ist – sonst stünde sie doppelt in der Kette. Solche Werte werden hier übergangen.
+        const gesp = Number(rec.rest_danach), altSonder = stB > 0 && stM.includes(m) && Math.abs(rest - Math.min(stB, rest) - gesp) < 0.05;
+        if (!altSonder) rest = gesp;
+      }
       // vereinbart, aber (noch) nicht als Sonderzahlung bestätigt
       const sonder = stB && stM.includes(m) && !sonderRec.length && rest > 0.005 ? kzR2(Math.min(stB, rest)) : 0;
       let sonderGezaehlt = 0;
@@ -12698,7 +12704,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=102";
+      sc.src = "./pdf-lib.min.js?v=103";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13717,7 +13723,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "102";
+  const OCR_V = "103";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
