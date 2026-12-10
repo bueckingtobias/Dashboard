@@ -12704,7 +12704,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=106";
+      sc.src = "./pdf-lib.min.js?v=107";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13723,7 +13723,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "106";
+  const OCR_V = "107";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
@@ -16338,7 +16338,9 @@
     // ---------- Raten einzeln ----------
     {
       const e = dat.einzeln;
-      ueberschrift(dat.einzelnTitel, dat.einzelnSub + " · Balken: Tilgung blau, Zins orange, Zahl = Anteil Tilgung");
+      // Wie ein Anhang: immer auf einer neuen Seite
+      neueSeite();
+      ueberschrift("Anhang: " + dat.einzelnTitel, dat.einzelnSub + " · Balken: Tilgung blau, Zins orange, Zahl = Anteil Tilgung");
       // Spalten: links ausgerichtet = linke Kante, rechts ausgerichtet = rechte Kante
       const S = { monat: R + 4, faellig: R + 52, rate: R + 124, zins: R + 166, til: R + 212, bar: R + 220, barW: 46, pct: R + 270, sonder: R + 354, rest: R + 410, stand: R + 418 };
       const kopf = () => {
