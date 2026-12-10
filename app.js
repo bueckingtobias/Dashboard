@@ -12704,7 +12704,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=103";
+      sc.src = "./pdf-lib.min.js?v=104";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13723,7 +13723,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "103";
+  const OCR_V = "104";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
@@ -15964,10 +15964,363 @@
         ${mitSonder ? wert("Sondertilgung gesamt", eur(p.sonderGesamt), "über die ganze Laufzeit") : ""}
       </div>
       ${neuesF ? kreditRasterHtml(kr) + kreditKnoepfeHtml(kr) : planHtml}
+      ${kr.start ? `<button type="button" class="eq-btn zweit eq-breit eq-kpdf" id="krPdf">PDF für die Bank</button>` : ""}
       <button type="button" class="ef-open" id="efEdit">Bearbeiten</button>`;
     const sh = openSheet(kr.name || "Kredit", kstream ? kstream.name : "", body);
     sh.querySelector("#efEdit").onclick = () => openCreditEdit(kstream, kr, false);
+    { const b = sh.querySelector("#krPdf"); if (b) b.onclick = () => kreditPdfStarten(kr, kstream, b); }
     if (neuesF) kreditKarteVerdrahten(sh, kr, planHtml);
+  }
+
+  /* ================= KREDIT ALS PDF FÜR BANKGESPRÄCHE (v=104) ================= */
+  // Ein PDF je Kredit: Briefkopf aus den Nebenkosten, Eckdaten, Grafik der Restschuld (gezahlt, geplant, ursprünglicher
+  // Plan), Zahlungen je Jahr als Säulen, Vergleich mit dem ursprünglichen Plan, Tabelle je Jahr, Sonderzahlungen und die
+  // Raten des laufenden Jahres einzeln. Alle Zahlen kommen aus kzRaten() (dieselbe Kette wie im Kreditfenster) und für den
+  // Vertragsplan aus FE.creditPlan(). Gebaut mit pdf-lib im Browser; keine Datei verlässt das Gerät.
+  const KPDF = { W: 595.28, H: 841.89, R: 48 };
+  const kpEur = (n) => (Number(n) || 0).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+  const kpEur0 = (n) => Math.round(Number(n) || 0).toLocaleString("de-DE") + " €";
+  const kpDat = (d) => { const x = d instanceof Date ? d : new Date(String(d).slice(0, 10) + "T12:00:00"); return String(x.getDate()).padStart(2, "0") + "." + String(x.getMonth() + 1).padStart(2, "0") + "." + x.getFullYear(); };
+  const kpMon = (key) => { const [j, m] = String(key).split("-"); return ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."][Number(m) - 1] + " " + j; };
+
+  // Alle Zahlen für das PDF – ohne Zeichnen, damit sie sich prüfen lassen
+  function kreditPdfDaten(kr) {
+    const k = kreditStand(kr), p = k.plan, L = kzRaten(kr);
+    if (!p || !L.length) return null;
+    const jetzt = new Date(), heuteNr = kzMonNr(jetzt.getFullYear(), jetzt.getMonth() + 1), start = kzStartNr(kr);
+    const summe = Number(kr.summe) || 0, rate = Number(kr.abtragMonat) || 0, i = (Number(kr.zinsPa) || 0) / 100 / 12;
+    const st = kr.sondertilgung && Number(kr.sondertilgung.betrag) > 0 && (kr.sondertilgung.monate || []).length ? kr.sondertilgung : null;
+    const sonderBest = (e) => kzR2(e.sonderRec.reduce((a, z) => a + (Number(z.betrag) || 0), 0));
+    // Monate der Kette mit Status
+    const M = L.map(e => {
+      const sb = sonderBest(e), sg = e.sonderGezaehlt || 0, so = !sb && !sg && e.sonder > 0 && e.nr <= heuteNr ? e.sonder : 0;
+      return { nr: e.nr, j: e.j, m: e.m, key: e.key, faelligAm: kreditFaelligAm(kr, e.j, e.m), rec: e.rec, sonderRec: e.sonderRec,
+        rate: e.betrag, zins: e.zins, tilgung: e.tilgung, restVor: e.restVor, nachRate: kzR2(Math.max(0, e.restVor - e.tilgung)), rest: e.rest,
+        sonderGez: sb, sonderPlan: sg, sonderOffen: so, faellig: e.faellig, vergangen: e.nr < heuteNr || (e.nr === heuteNr && e.faellig) };
+    });
+    // Vertragsplan (Engine, ab der vollen Summe) und – bei vereinbarter Sondertilgung – der Plan ganz ohne Sondertilgung
+    const vertrag = p.rows.map((r, n) => ({ nr: start + n, rest: r.rest, zins: Number(r.zins) || 0, sonder: Number(r.sonder) || 0 }));
+    let ohne = null;
+    if (st && rate > 0) {
+      ohne = []; let r = summe;
+      for (let n = 0; r > 0.005 && n < 600; n++) { const z = kzR2(r * i), t = kzR2(Math.min(rate - z, r)); if (!(t > 0)) break; r = kzR2(r - t); ohne.push({ nr: start + n, rest: r, zins: z, sonder: 0 }); }
+    }
+    const fazit = (liste) => liste && liste.length ? { ende: liste[liste.length - 1].nr, raten: liste.length, zins: liste.reduce((a, x) => a + x.zins, 0), sonder: liste.reduce((a, x) => a + (x.sonder || 0), 0), tilgtNie: liste[liste.length - 1].rest > 0.005 } : null;
+    const aktuell = { ende: M[M.length - 1].nr, raten: M.length, zins: M.reduce((a, x) => a + x.zins, 0), sonder: M.reduce((a, x) => a + x.sonderGez + x.sonderPlan, 0), tilgtNie: M[M.length - 1].rest > 0.005 };
+    // je Jahr
+    const J = [];
+    M.forEach(x => {
+      let y = J.find(q => q.j === x.j);
+      if (!y) J.push(y = { j: x.j, raten: 0, gezahlt: 0, zins: 0, tilgung: 0, sonderGez: 0, sonderPlan: 0, sonderOffen: 0, rest: 0, vergangen: 0 });
+      y.raten++; if (x.rec) y.gezahlt++; if (x.vergangen) y.vergangen++;
+      y.zins += x.zins; y.tilgung += x.tilgung; y.sonderGez += x.sonderGez; y.sonderPlan += x.sonderPlan; y.sonderOffen += x.sonderOffen; y.rest = x.rest;
+    });
+    // Sonderzahlungen: geleistet (mit Datum) und geplant
+    const sonder = [];
+    M.forEach(x => {
+      x.sonderRec.forEach(z => sonder.push({ art: "gez", datum: z.datum, key: x.key, betrag: Number(z.betrag) || 0, rest: x.rest }));
+      if (x.sonderPlan > 0) sonder.push({ art: "plan", key: x.key, betrag: x.sonderPlan, rest: x.rest });
+      if (x.sonderOffen > 0) sonder.push({ art: "offen", key: x.key, betrag: x.sonderOffen, rest: x.rest });
+    });
+    // Raten einzeln: laufendes Jahr, mindestens sechs künftige Monate
+    let einzeln = M.filter(x => x.j === jetzt.getFullYear());
+    const kuenftig = einzeln.filter(x => x.nr > heuteNr).length;
+    if (kuenftig < 6) einzeln = einzeln.concat(M.filter(x => x.nr > heuteNr && x.j > jetzt.getFullYear()).slice(0, 6 - kuenftig));
+    if (!einzeln.length) einzeln = M.filter(x => x.nr >= heuteNr).slice(0, 12);
+    const gezahlt = M.filter(x => x.rec);
+    return {
+      kr, k, M, J, sonder, einzeln, heuteNr, start, st, summe, rate,
+      vergleich: { ohne: fazit(ohne), vertrag: fazit(vertrag), aktuell },
+      linien: { vertrag, ohne },
+      werte: {
+        rest: k.rest, getilgt: k.getilgt, anteil: k.anteil,
+        ratenGez: gezahlt.length, ratenFaellig: M.filter(x => x.vergangen).length, ratenGes: M.length,
+        zinsBisher: M.filter(x => x.vergangen).reduce((a, x) => a + x.zins, 0),
+        sonderGez: M.reduce((a, x) => a + x.sonderGez, 0),
+        zinsOffen: M.filter(x => !x.vergangen).reduce((a, x) => a + x.zins, 0),
+        ende: M[M.length - 1].key, restMonate: M.filter(x => !x.vergangen).length
+      }
+    };
+  }
+
+  async function kreditPdfStarten(kr, s, knopf) {
+    const dat = kreditPdfDaten(kr);
+    if (!dat) { showToast("Für diesen Kredit gibt es noch keinen Plan – trag erst Beginn, Summe und Rate ein."); return; }
+    const alt = knopf ? knopf.textContent : "";
+    if (knopf) { knopf.disabled = true; knopf.setAttribute("aria-busy", "true"); knopf.textContent = "PDF wird erstellt…"; }
+    try {
+      const L = await nkPdfLaden();
+      const bk = await ladeBriefkopf();
+      const bytes = await kreditPdfBauen(L, dat, s, bk && bk.daten && bk.daten.firma ? bk : null);
+      nkDownload(bytes, "Darlehen_" + dokSicher(kr.name || "Kredit") + "_" + dokSicher((s && s.name) || "Objekt") + "_" + new Date().toISOString().slice(0, 10) + ".pdf");
+      showToast(bk && bk.daten && bk.daten.firma ? "Die PDF ist heruntergeladen." : "Die PDF ist heruntergeladen. Mit Briefkopf (Nebenkosten → Briefkopf) steht dein Logo darauf.");
+    } catch (e) {
+      console.error("Kredit-PDF:", e);
+      showToast("Die PDF ließ sich nicht erstellen. " + ((e && e.eqText) || "Bitte versuch es noch einmal."));
+    } finally {
+      if (knopf) { knopf.disabled = false; knopf.removeAttribute("aria-busy"); knopf.textContent = alt; }
+    }
+  }
+
+  async function kreditPdfBauen(Lib, dat, s, bk) {
+    const { PDFDocument, StandardFonts, rgb } = Lib;
+    const { W, H, R } = KPDF, B = W - 2 * R;
+    const doc = await PDFDocument.create();
+    const kr = dat.kr, firma = bk ? bk.daten.firma : (D.abo && D.abo.firma) || "";
+    doc.setTitle("Darlehensübersicht " + (kr.name || "") + " · " + ((s && s.name) || ""));
+    doc.setAuthor(firma || ""); doc.setCreator("ESTRIQ"); doc.setProducer("ESTRIQ");
+    const fR = await doc.embedFont(StandardFonts.Helvetica), fB = await doc.embedFont(StandardFonts.HelveticaBold);
+    let logo = null;
+    if (bk && bk.logo) { try { const by = nkDatenBytes(bk.logo); logo = /^data:image\/png/.test(bk.logo) ? await doc.embedPng(by) : await doc.embedJpg(by); } catch (_) {} }
+    const C = { text: rgb(0.08, 0.1, 0.14), grau: rgb(0.42, 0.45, 0.5), hell: rgb(0.8, 0.82, 0.86), linie: rgb(0.88, 0.9, 0.93), flaeche: rgb(0.955, 0.965, 0.98),
+      til: rgb(0.12, 0.39, 0.75), zins: rgb(0.88, 0.55, 0.18), sonder: rgb(0.1, 0.52, 0.32), plan: rgb(0.55, 0.58, 0.63), weiss: rgb(1, 1, 1) };
+    const win = {};
+    const sicher = (t, f) => {
+      t = String(t == null ? "" : t).replace(/[   ]/g, " ").replace(/−/g, "-").replace(/[\r\n\t]+/g, " ");
+      let o = ""; for (const ch of t) { let ok = win[ch]; if (ok === undefined) { try { f.encodeText(ch); ok = true; } catch (_) { ok = false; } win[ch] = ok; } o += ok ? ch : "?"; }
+      return o;
+    };
+    const seiten = [];
+    let pg = null, y = 0;
+    const schreib = (t, x, yy, o) => {
+      o = o || {};
+      const f = o.bold ? fB : fR, size = o.size || 9;
+      t = sicher(t, f);
+      let w = f.widthOfTextAtSize(t, size);
+      if (o.max && w > o.max) { while (t.length > 1 && f.widthOfTextAtSize(t + "…", size) > o.max) t = t.slice(0, -1); t += "…"; w = f.widthOfTextAtSize(t, size); }
+      let xx = x; if (o.align === "r") xx -= w; else if (o.align === "c") xx -= w / 2;
+      pg.drawText(t, { x: xx, y: H - yy - 0.35 * size, size, font: f, color: o.farbe || C.text });
+      return w;
+    };
+    const linie = (x1, y1, x2, y2, d, farbe, strich) => pg.drawLine({ start: { x: x1, y: H - y1 }, end: { x: x2, y: H - y2 }, thickness: d || 0.5, color: farbe || C.linie, dashArray: strich || undefined });
+    const kasten = (x, yy, w, h, farbe, o) => { if (w > 0.01 && h > 0.01) pg.drawRectangle({ x, y: H - yy - h, width: w, height: h, color: farbe, opacity: o == null ? 1 : o }); };
+    const pfad = (d, o) => pg.drawSvgPath(d, { x: 0, y: H, borderColor: o.farbe, borderWidth: o.dicke || 1.2, borderDashArray: o.strich || undefined, color: o.fuell, opacity: o.fuellO, borderOpacity: o.o == null ? 1 : o.o, borderLineCap: 1 });
+    const kreis = (x, yy, r, farbe, voll) => pg.drawCircle({ x, y: H - yy, size: r, color: voll ? farbe : C.weiss, borderColor: farbe, borderWidth: 1.2 });
+    const UNTEN = H - 78;
+    const neueSeite = () => { pg = doc.addPage([W, H]); seiten.push(pg); y = 44; if (seiten.length > 1) { schreib((kr.name || "Darlehen") + " · " + ((s && s.name) || ""), R, 30, { size: 7.5, farbe: C.grau, max: B * 0.7 }); schreib("Stand " + kpDat(new Date()), W - R, 30, { size: 7.5, farbe: C.grau, align: "r" }); y = 54; } };
+    const platz = (h) => { if (y + h > UNTEN) neueSeite(); };
+    const ueberschrift = (t, sub, noetig) => { platz(noetig || 56); y += 16; schreib(t, R, y, { bold: true, size: 11.5 }); if (sub) { y += 14; schreib(sub, R, y, { size: 8, farbe: C.grau, max: B }); } y += 14; };
+
+    // ---------- Seite 1: Kopf ----------
+    neueSeite();
+    let kopfH = 0;
+    if (logo) { const k = Math.min(150 / logo.width, 46 / logo.height); const w = logo.width * k, h = logo.height * k; pg.drawImage(logo, { x: W - R - w, y: H - 36 - h, width: w, height: h }); kopfH = h; }
+    if (firma) {
+      schreib(firma, R, 44, { bold: true, size: 9.5, max: B * 0.6 });
+      String((bk && bk.daten.anschrift) || "").split(/\n+/).map(t => t.trim()).filter(Boolean).slice(0, 3).forEach((t, n) => schreib(t, R, 57 + n * 11.5, { size: 8.5, farbe: C.grau, max: B * 0.6 }));
+    }
+    y = Math.max(104, 40 + kopfH + 22);
+    schreib("Darlehensübersicht", R, y, { size: 9, farbe: C.grau }); y += 20;
+    schreib(kr.name || "Darlehen", R, y, { bold: true, size: 20, max: B }); y += 20;
+    schreib([(s && s.name) || "", "Stand " + kpDat(new Date())].filter(Boolean).join(" · "), R, y, { size: 9.5, farbe: C.grau, max: B }); y += 18;
+    linie(R, y, W - R, y, 0.8, C.hell); y += 16;
+
+    // ---------- Eckdaten ----------
+    const w = dat.werte, k = dat.k, st = dat.st;
+    const restDatum = kr.restStand && kr.restStand.betrag != null && kr.restStand.datum ? "nach Kontostand vom " + kpDat(kr.restStand.datum) : "laut Plan und Buchungen";
+    const eck = [
+      ["Darlehenssumme", kpEur(dat.summe), ""],
+      ["Sollzins", (Number(kr.zinsPa) || 0).toLocaleString("de-DE", { maximumFractionDigits: 3 }) + " % p. a.", "laut erfasstem Kredit"],
+      ["Monatsrate", kpEur(dat.rate), "fällig am " + new Date(dat.M[0].faelligAm).getDate() + ". des Monats"],
+      ["Erste Rate", kpMon(dat.M[0].key), kpDat(dat.M[0].faelligAm)],
+      ["Restschuld heute", kpEur(w.rest), restDatum],
+      ["Getilgt bisher", kpEur(w.getilgt), (Number(w.anteil) || 0).toLocaleString("de-DE", { maximumFractionDigits: w.anteil < 10 ? 1 : 0 }) + " % der Darlehenssumme"],
+      ["Raten gezahlt", w.ratenGez + " von " + w.ratenFaellig + " fälligen", w.ratenGes + " Raten insgesamt"],
+      ["Zinsen bis heute", kpEur(w.zinsBisher), "noch offen " + kpEur(w.zinsOffen)],
+      ["Sondertilgung", st ? kpEur(st.betrag) : "keine vereinbart", st ? sonderText(st) : (w.sonderGez > 0 ? "geleistet " + kpEur(w.sonderGez) : "")],
+      ["Schuldenfrei", dat.vergleich.aktuell.tilgtNie ? "nicht absehbar" : kpMon(w.ende), dat.vergleich.aktuell.tilgtNie ? "Rate deckt die Zinsen nicht" : "noch " + w.restMonate + " Raten" + (w.sonderGez > 0 ? " · geleistet " + kpEur(w.sonderGez) + " Sondertilgung" : "")]
+    ];
+    const SP = B / 2, ZH = 44;
+    eck.forEach((e, n) => {
+      const x = R + (n % 2) * SP, yy = y + Math.floor(n / 2) * ZH;
+      schreib(e[0], x, yy, { size: 8, farbe: C.grau });
+      schreib(e[1], x, yy + 12, { bold: true, size: 11, max: SP - 12 });
+      if (e[2]) schreib(e[2], x, yy + 24, { size: 7.8, farbe: C.grau, max: SP - 12 });
+    });
+    y += Math.ceil(eck.length / 2) * ZH + 4;
+
+    // ---------- Grafik 1: Restschuld ----------
+    ueberschrift("Verlauf der Restschuld", "Durchgezogen: bis heute · gestrichelt: geplant · gepunktet: ursprünglicher Vertragsplan" + (dat.linien.ohne ? " · hellgrau: ohne Sondertilgung" : ""), 250);
+    {
+      const GH = 170, gx = R + 44, gw = B - 44, gy = y + 4;
+      const x0 = dat.start - 1;
+      const xEnd = Math.max(dat.M[dat.M.length - 1].nr, dat.linien.vertrag.length ? dat.linien.vertrag[dat.linien.vertrag.length - 1].nr : 0, dat.linien.ohne && dat.linien.ohne.length ? dat.linien.ohne[dat.linien.ohne.length - 1].nr : 0);
+      const roh = Math.max(dat.summe, 1);
+      const schritt = [1000, 2000, 5000, 10000, 20000, 25000, 50000, 100000, 200000, 250000, 500000, 1000000].find(v => roh / v <= 5) || roh / 4;
+      const ymax = Math.ceil(roh / schritt - 1e-9) * schritt;
+      const X = (nr) => gx + (nr - x0) / ((xEnd - x0) || 1) * gw, Y = (v) => gy + GH - v / ymax * GH;
+      for (let v = 0; v <= ymax + 0.01; v += schritt) { linie(gx, Y(v), gx + gw, Y(v), 0.4, C.linie); schreib(Math.round(v / 1000).toLocaleString("de-DE") + " T€", gx - 6, Y(v), { size: 7, farbe: C.grau, align: "r" }); }
+      // Jahre an der Achse (höchstens etwa 12 Beschriftungen)
+      const jahre = []; for (let nr = x0 + 1; nr <= xEnd; nr++) if (nr % 12 === 0) jahre.push(nr);
+      const jede = Math.max(1, Math.ceil(jahre.length / 12));
+      jahre.forEach((nr, n) => { linie(X(nr), gy + GH, X(nr), gy + GH + 3, 0.5, C.hell); if (n % jede === 0) schreib(String(Math.floor(nr / 12)), X(nr) + 2, gy + GH + 9, { size: 7, farbe: C.grau }); });
+      const zug = (pk) => pk.map((a, n) => (n ? "L" : "M") + a[0].toFixed(2) + "," + a[1].toFixed(2)).join(" ");
+      if (dat.linien.ohne) pfad(zug([[X(x0), Y(dat.summe)]].concat(dat.linien.ohne.map(r => [X(r.nr), Y(r.rest)]))), { farbe: C.hell, dicke: 1 });
+      pfad(zug([[X(x0), Y(dat.summe)]].concat(dat.linien.vertrag.map(r => [X(r.nr), Y(r.rest)]))), { farbe: C.plan, dicke: 1, strich: [1, 2.5] });
+      // eigene Kette mit Stufen für Sondertilgungen
+      const bis = [[X(x0), Y(dat.summe)]], ab = [];
+      let vorher = [X(x0), Y(dat.summe)];
+      dat.M.forEach(x => {
+        const ziel = x.nr <= dat.heuteNr ? bis : ab;
+        if (ziel === ab && !ab.length) ab.push(vorher);
+        const so = x.rest < x.nachRate - 0.5;
+        if (so) { ziel.push([X(x.nr), Y(x.nachRate)]); ziel.push([X(x.nr), Y(x.rest)]); } else ziel.push([X(x.nr), Y(x.rest)]);
+        vorher = ziel[ziel.length - 1];
+      });
+      // Fläche unter dem bisherigen Verlauf
+      if (bis.length > 1) pfad(zug(bis) + " L" + bis[bis.length - 1][0].toFixed(2) + "," + (gy + GH).toFixed(2) + " L" + bis[0][0].toFixed(2) + "," + (gy + GH).toFixed(2) + " Z", { farbe: C.til, dicke: 0.01, fuell: C.til, fuellO: 0.1, o: 0 });
+      if (bis.length > 1) pfad(zug(bis), { farbe: C.til, dicke: 1.8 });
+      if (ab.length > 1) pfad(zug(ab), { farbe: C.til, dicke: 1.4, strich: [4, 3] });
+      // heute
+      const hx = X(dat.heuteNr);
+      if (hx > gx && hx < gx + gw) { linie(hx, gy - 4, hx, gy + GH, 0.6, C.grau, [2, 2]); schreib("heute", hx + 3, gy - 2, { size: 7, farbe: C.grau }); }
+      // Sondertilgungen: geleistet gefüllt, geplant als Ring
+      dat.M.forEach(x => { if (x.sonderGez > 0) kreis(X(x.nr), Y(x.rest), 2.6, C.sonder, true); else if (x.sonderPlan > 0) kreis(X(x.nr), Y(x.rest), 2.6, C.sonder, false); });
+      y = gy + GH + 20;
+      // Legende in Worten
+      const leg = [["til", "Restschuld"], dat.M.some(x => x.sonderGez > 0) ? ["sonderV", "Sondertilgung geleistet"] : null, dat.M.some(x => x.sonderPlan > 0) ? ["sonderL", "Sondertilgung geplant"] : null, ["plan", "Vertragsplan"], dat.linien.ohne ? ["ohne", "ohne Sondertilgung"] : null].filter(Boolean);
+      let lx = R;
+      leg.forEach(([a, t]) => {
+        if (a === "til") linie(lx, y, lx + 14, y, 1.8, C.til); else if (a === "plan") linie(lx, y, lx + 14, y, 1, C.plan, [1, 2.5]); else if (a === "ohne") linie(lx, y, lx + 14, y, 1, C.hell); else kreis(lx + 6, y, 2.6, C.sonder, a === "sonderV");
+        lx += 18 + schreib(t, lx + 18, y, { size: 7.5, farbe: C.grau }) + 16;
+      });
+      y += 10;
+    }
+
+    // ---------- Grafik 2: Zahlungen je Jahr ----------
+    ueberschrift("Zahlungen je Jahr", "Tilgung, Zins und Sondertilgung je Kalenderjahr · kräftig: bis heute · hell: geplant", 150);
+    {
+      const GH = 84, gx = R + 44, gw = B - 44, gy = y + 4;
+      const roh = Math.max(...dat.J.map(q => q.zins + q.tilgung + q.sonderGez + q.sonderPlan + q.sonderOffen), 1);
+      const schritt = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000].find(v => roh / v <= 4) || roh / 4;
+      const max = Math.ceil(roh / schritt - 1e-9) * schritt;
+      const Y = (v) => gy + GH - v / max * GH;
+      for (let v = 0; v <= max + 0.01; v += schritt) { linie(gx, Y(v), gx + gw, Y(v), 0.4, C.linie); schreib(Math.round(v).toLocaleString("de-DE") + " €", gx - 6, Y(v), { size: 7, farbe: C.grau, align: "r" }); }
+      const n = dat.J.length, bw = gw / n, luecke = Math.min(6, bw * 0.28), jede = Math.max(1, Math.ceil(n / 16)), jetztJ = new Date().getFullYear();
+      dat.J.forEach((q, idx) => {
+        const x = gx + idx * bw + luecke / 2, w2 = bw - luecke, o = q.j < jetztJ ? 1 : q.j === jetztJ ? 0.9 : 0.45;
+        let oben = 0;
+        [[q.tilgung, C.til], [q.zins, C.zins], [q.sonderGez + q.sonderPlan + q.sonderOffen, C.sonder]].forEach(([v, farbe]) => { if (v > 0) { kasten(x, Y(oben + v), w2, Y(oben) - Y(oben + v), farbe, o); oben += v; } });
+        if (idx % jede === 0) schreib(String(q.j), x + w2 / 2, gy + GH + 9, { size: 7, farbe: q.j === jetztJ ? C.text : C.grau, align: "c", bold: q.j === jetztJ });
+      });
+      y = gy + GH + 22;
+      let lx = R;
+      [[C.til, "Tilgung"], [C.zins, "Zins"], dat.J.some(q => q.sonderGez + q.sonderPlan + q.sonderOffen > 0) ? [C.sonder, "Sondertilgung"] : null].filter(Boolean).forEach(([farbe, t]) => { kasten(lx, y - 4, 9, 8, farbe); lx += 13 + schreib(t, lx + 13, y, { size: 7.5, farbe: C.grau }) + 16; });
+      y += 10;
+    }
+
+    // ---------- Vergleich mit dem ursprünglichen Plan ----------
+    {
+      const v = dat.vergleich, spalten = [v.ohne ? ["Ohne Sondertilgung", v.ohne] : null, ["Vertragsplan", v.vertrag], ["Aktuell", v.aktuell]].filter(Boolean);
+      ueberschrift("Vergleich mit dem ursprünglichen Plan", v.ohne ? "Vertragsplan = Darlehen mit den vereinbarten Sondertilgungen · Aktuell = gezahlte Raten, geleistete und weiter geplante Sondertilgungen" : "Aktuell = gezahlte Raten, Kontostand und weiter geplante Zahlungen", 140);
+      platz(90);
+      const xL = R, xs = spalten.map((_, n) => R + 150 + (n + 1) * ((B - 150) / spalten.length));
+      kasten(R, y - 9, B, 16, C.flaeche);
+      spalten.forEach((sp, n) => schreib(sp[0], xs[n] - 6, y, { bold: true, size: 8.5, align: "r" }));
+      y += 16;
+      const zeilen = [["Schuldenfrei", (f) => f.tilgtNie ? "nicht absehbar" : kpMon(kzKey(Math.floor(f.ende / 12), f.ende % 12 + 1))], ["Raten", (f) => String(f.raten)], ["Zinsen gesamt", (f) => kpEur0(f.zins)], ["Sondertilgungen", (f) => f.sonder > 0 ? kpEur0(f.sonder) : "–"]];
+      zeilen.forEach(([t, fn]) => { schreib(t, xL + 4, y, { size: 8.5 }); spalten.forEach((sp, n) => sp[1] && schreib(fn(sp[1]), xs[n] - 6, y, { size: 8.5, align: "r" })); linie(R, y + 7, W - R, y + 7, 0.4); y += 15; });
+      // in Worten
+      const satz = [];
+      if (v.vertrag && !v.aktuell.tilgtNie) {
+        const d = v.vertrag.ende - v.aktuell.ende;
+        satz.push(d > 0 ? d + (d === 1 ? " Monat" : " Monate") + " früher schuldenfrei als im Vertragsplan." : d < 0 ? -d + (d === -1 ? " Monat" : " Monate") + " später schuldenfrei als im Vertragsplan." : "Schuldenfrei wie im Vertragsplan.");
+        const dz = v.vertrag.zins - v.aktuell.zins;
+        if (Math.abs(dz) >= 1) satz.push(dz > 0 ? "Rund " + kpEur0(dz) + " weniger Zinsen als im Vertragsplan." : "Rund " + kpEur0(-dz) + " mehr Zinsen als im Vertragsplan.");
+      }
+      if (v.ohne && !v.aktuell.tilgtNie) { const dz = v.ohne.zins - v.aktuell.zins; if (dz >= 1) satz.push("Die Sondertilgungen sparen gegenüber einer Tilgung nur mit der Rate rund " + kpEur0(dz) + " Zinsen."); }
+      if (satz.length) { y += 4; schreib(satz.join(" "), R, y, { size: 8.5, max: B }); y += 6; }
+    }
+
+    // ---------- Tabelle je Jahr ----------
+    {
+      ueberschrift("Zahlungsplan je Jahr", "Beträge in Euro · Restschuld jeweils am Jahresende · Sondertilgung: geleistet bzw. geplant", 100);
+      const XS = [R, R + 44, R + 120, R + 192, R + 264, R + 340, R + 412, W - R];   // Jahr | Raten | Zins | Tilgung | Sonder | Restschuld | Stand
+      const kopf = () => { kasten(R, y - 9, B, 16, C.flaeche); ["Jahr", "Raten", "Zins", "Tilgung", "Sondertilg.", "Restschuld", "Stand"].forEach((t, n) => schreib(t, n === 0 ? XS[0] + 4 : n === 6 ? XS[6] + 8 : XS[n + 1] - 6, y, { bold: true, size: 8, align: n === 0 || n === 6 ? undefined : "r" })); y += 16; };
+      kopf();
+      const jetztJ = new Date().getFullYear();
+      const sum = { zins: 0, til: 0, so: 0 };
+      dat.J.forEach(q => {
+        if (y + 14 > UNTEN) { neueSeite(); kopf(); }
+        const so = q.sonderGez + q.sonderPlan + q.sonderOffen;
+        const stand = q.gezahlt === q.raten ? "alle gezahlt" : q.vergangen === 0 ? "geplant" : q.gezahlt + " gezahlt, " + (q.raten - q.gezahlt) + (q.vergangen > q.gezahlt ? " offen/geplant" : " geplant");
+        if (q.j === jetztJ) kasten(R, y - 8, B, 14, C.flaeche);
+        schreib(String(q.j) + (q.j === jetztJ ? " (heute)" : ""), XS[0] + 4, y, { size: 8.3, bold: q.j === jetztJ });
+        schreib(String(q.raten), XS[2] - 6, y, { size: 8.3, align: "r" });
+        schreib(kpEur(q.zins).replace(" €", ""), XS[3] - 6, y, { size: 8.3, align: "r" });
+        schreib(kpEur(q.tilgung).replace(" €", ""), XS[4] - 6, y, { size: 8.3, align: "r" });
+        schreib(so > 0 ? kpEur(so).replace(" €", "") + (q.sonderGez > 0 && q.sonderPlan + q.sonderOffen === 0 ? " gez." : q.sonderGez > 0 ? " teilw." : "") : "–", XS[5] - 6, y, { size: 8.3, align: "r", farbe: q.sonderGez > 0 ? C.sonder : C.text });
+        schreib(kpEur(q.rest).replace(" €", ""), XS[6] - 6, y, { size: 8.3, align: "r", bold: true });
+        schreib(stand, XS[6] + 8, y, { size: 7.6, farbe: C.grau, max: XS[7] - XS[6] - 10 });
+        linie(R, y + 6, W - R, y + 6, 0.4);
+        sum.zins += q.zins; sum.til += q.tilgung; sum.so += so;
+        y += 14;
+      });
+      platz(18);
+      schreib("Summe", XS[0] + 4, y + 2, { bold: true, size: 8.3 });
+      schreib(kpEur(sum.zins).replace(" €", ""), XS[3] - 6, y + 2, { bold: true, size: 8.3, align: "r" });
+      schreib(kpEur(sum.til).replace(" €", ""), XS[4] - 6, y + 2, { bold: true, size: 8.3, align: "r" });
+      schreib(sum.so > 0 ? kpEur(sum.so).replace(" €", "") : "–", XS[5] - 6, y + 2, { bold: true, size: 8.3, align: "r" });
+      linie(R, y + 9, W - R, y + 9, 0.8, C.hell);
+      y += 18;
+    }
+
+    // ---------- Sonderzahlungen ----------
+    if (dat.sonder.length) {
+      ueberschrift("Sondertilgungen", "Geleistete mit Zahldatum, geplante laut Vertrag");
+      const XS = [R + 4, R + 130, R + 250, R + 300, W - R];
+      const kopf = () => { kasten(R, y - 9, B, 16, C.flaeche); schreib("Monat", XS[0], y, { bold: true, size: 8 }); schreib("Betrag", XS[1], y, { bold: true, size: 8, align: "r" }); schreib("Stand", XS[1] + 20, y, { bold: true, size: 8 }); schreib("Restschuld danach", XS[4] - 6, y, { bold: true, size: 8, align: "r" }); y += 16; };
+      kopf();
+      const gez = dat.sonder.filter(x => x.art !== "plan"), plan = dat.sonder.filter(x => x.art === "plan");
+      const zeige = gez.concat(plan.slice(0, 8));
+      zeige.forEach(x => {
+        if (y + 14 > UNTEN) { neueSeite(); kopf(); }
+        schreib(kpMon(x.key), XS[0], y, { size: 8.3 });
+        schreib(kpEur(x.betrag), XS[1], y, { size: 8.3, align: "r", bold: x.art === "gez" });
+        schreib(x.art === "gez" ? "geleistet am " + kpDat(x.datum) : x.art === "offen" ? "fällig, noch nicht als gezahlt bestätigt" : "geplant laut Vertrag", XS[1] + 20, y, { size: 8, farbe: x.art === "gez" ? C.sonder : C.grau, max: 230 });
+        schreib(kpEur(x.rest), XS[4] - 6, y, { size: 8.3, align: "r" });
+        linie(R, y + 6, W - R, y + 6, 0.4);
+        y += 14;
+      });
+      if (plan.length > 8) { schreib("Weitere " + (plan.length - 8) + " geplante Sondertilgungen bis " + kpMon(plan[plan.length - 1].key) + " – enthalten in der Tabelle je Jahr.", R + 4, y + 2, { size: 7.8, farbe: C.grau, max: B }); y += 14; }
+    }
+
+    // ---------- Raten einzeln ----------
+    {
+      const e = dat.einzeln;
+      ueberschrift("Raten " + (e.length ? kpMon(e[0].key) + " bis " + kpMon(e[e.length - 1].key) : "") + " einzeln", "Jede Rate mit Fälligkeit, Aufteilung in Zins und Tilgung und Stand");
+      const XS = [R + 4, R + 62, R + 128, R + 184, R + 240, R + 312, R + 380, W - R];   // Monat | fällig | Rate | Zins | Tilgung | Sonder | Rest | Stand
+      const kopf = () => { kasten(R, y - 9, B, 16, C.flaeche); [["Monat", 0, "l"], ["fällig am", 1, "l"], ["Rate", 2, "r"], ["Zins", 3, "r"], ["Tilgung", 4, "r"], ["Sondertilg.", 5, "r"], ["Rest danach", 6, "r"], ["Stand", 7, "l"]].forEach(([t, n, a]) => schreib(t, a === "r" ? XS[n] : n === 7 ? XS[6] + 8 : XS[n], y, { bold: true, size: 7.8, align: a === "r" ? "r" : undefined })); y += 16; };
+      kopf();
+      e.forEach(x => {
+        if (y + 14 > UNTEN) { neueSeite(); kopf(); }
+        const so = x.sonderGez + x.sonderPlan + x.sonderOffen;
+        const stand = (x.rec ? "gezahlt " + kpDat(x.rec.datum) : x.faellig ? "fällig, nicht bestätigt" : "geplant") + (x.sonderOffen > 0 ? " · Sondertilg. offen" : "");
+        if (x.nr === dat.heuteNr) kasten(R, y - 8, B, 14, C.flaeche);
+        schreib(kpMon(x.key), XS[0], y, { size: 8.2, bold: x.nr === dat.heuteNr });
+        schreib(kpDat(x.faelligAm).slice(0, 6) + String(new Date(x.faelligAm).getFullYear()).slice(2), XS[1], y, { size: 8.2 });
+        schreib(kpEur(x.rate).replace(" €", ""), XS[2], y, { size: 8.2, align: "r" });
+        schreib(kpEur(x.zins).replace(" €", ""), XS[3], y, { size: 8.2, align: "r" });
+        schreib(kpEur(x.tilgung).replace(" €", ""), XS[4], y, { size: 8.2, align: "r" });
+        schreib(so > 0 ? kpEur(so).replace(" €", "") + (x.sonderGez > 0 ? " gez." : "") : "–", XS[5], y, { size: 8.2, align: "r", farbe: x.sonderGez > 0 ? C.sonder : C.text });
+        schreib(kpEur(x.rest).replace(" €", ""), XS[6], y, { size: 8.2, align: "r", bold: true });
+        schreib(stand, XS[6] + 8, y, { size: 7.4, farbe: x.rec ? C.sonder : C.grau, max: XS[7] - XS[6] - 10 });
+        linie(R, y + 6, W - R, y + 6, 0.4);
+        y += 14;
+      });
+    }
+
+    // ---------- Fußzeilen ----------
+    const spalten = bk ? [bk.daten.fuss1, bk.daten.fuss2, bk.daten.fuss3, bk.daten.fuss4].map(t => String(t || "").split(/\n/).map(v => v.trim()).filter(Boolean).slice(0, 3)) : [];
+    seiten.forEach((p, n) => {
+      pg = p;
+      linie(R, H - 66, W - R, H - 66, 0.5, C.hell);
+      schreib("Berechnet von ESTRIQ aus den erfassten Daten (Vertrag, gebuchte Raten, Kontostand). Maßgeblich sind Darlehensvertrag und Kontoauszug der Bank.", R, H - 58, { size: 6.6, farbe: C.grau, max: B - 70 });
+      schreib("Seite " + (n + 1) + " von " + seiten.length, W - R, H - 58, { size: 6.8, bold: true, align: "r" });
+      const sw = B / 4;
+      spalten.forEach((zeilen, c) => zeilen.forEach((t, j) => schreib(t, R + c * sw, H - 46 + j * 9, { size: 6.4, farbe: C.grau, max: sw - 8 })));
+    });
+    return await doc.save();
   }
 
   function openCashflowSheet(s) {
