@@ -12704,7 +12704,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=104";
+      sc.src = "./pdf-lib.min.js?v=105";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13723,7 +13723,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "104";
+  const OCR_V = "105";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
@@ -16022,14 +16022,29 @@
       if (x.sonderPlan > 0) sonder.push({ art: "plan", key: x.key, betrag: x.sonderPlan, rest: x.rest });
       if (x.sonderOffen > 0) sonder.push({ art: "offen", key: x.key, betrag: x.sonderOffen, rest: x.rest });
     });
-    // Raten einzeln: laufendes Jahr, mindestens sechs künftige Monate
-    let einzeln = M.filter(x => x.j === jetzt.getFullYear());
-    const kuenftig = einzeln.filter(x => x.nr > heuteNr).length;
-    if (kuenftig < 6) einzeln = einzeln.concat(M.filter(x => x.nr > heuteNr && x.j > jetzt.getFullYear()).slice(0, 6 - kuenftig));
-    if (!einzeln.length) einzeln = M.filter(x => x.nr >= heuteNr).slice(0, 12);
+    // Raten einzeln – eine feste, erklärbare Regel:
+    //   bis 60 Raten insgesamt: alle Raten von der ersten bis zur letzten (der ganze Plan passt auf zwei Seiten);
+    //   sonst: das laufende und das nächste Kalenderjahr komplett (Jan.–Dez.), die Jahre danach stehen im Plan je Jahr.
+    const jahr = jetzt.getFullYear();
+    let einzeln, einzelnTitel, einzelnSub;
+    if (M.length <= 60) {
+      einzeln = M;
+      einzelnTitel = "Alle " + M.length + " Raten einzeln";
+      einzelnSub = "Jede Rate von der ersten bis zur letzten, mit Fälligkeit, Zins, Tilgung und Stand";
+    } else {
+      einzeln = M.filter(x => x.j === jahr || x.j === jahr + 1);
+      if (einzeln.length) {
+        const j0 = einzeln[0].j, j1 = einzeln[einzeln.length - 1].j;
+        einzelnTitel = j0 === j1 ? "Raten " + j0 + " einzeln" : "Raten " + j0 + " und " + j1 + " einzeln";
+      } else {   // Kredit beginnt erst später: die ersten zwei Jahre
+        einzeln = M.filter(x => x.j <= M[0].j + 1);
+        einzelnTitel = "Raten " + M[0].j + " und " + (M[0].j + 1) + " einzeln";
+      }
+      einzelnSub = "Laufendes und nächstes Kalenderjahr komplett · alle späteren Jahre stehen oben im Zahlungsplan je Jahr";
+    }
     const gezahlt = M.filter(x => x.rec);
     return {
-      kr, k, M, J, sonder, einzeln, heuteNr, start, st, summe, rate,
+      kr, k, M, J, sonder, einzeln, einzelnTitel, einzelnSub, heuteNr, start, st, summe, rate,
       vergleich: { ohne: fazit(ohne), vertrag: fazit(vertrag), aktuell },
       linien: { vertrag, ohne },
       werte: {
@@ -16288,7 +16303,7 @@
     // ---------- Raten einzeln ----------
     {
       const e = dat.einzeln;
-      ueberschrift("Raten " + (e.length ? kpMon(e[0].key) + " bis " + kpMon(e[e.length - 1].key) : "") + " einzeln", "Jede Rate mit Fälligkeit, Aufteilung in Zins und Tilgung und Stand");
+      ueberschrift(dat.einzelnTitel, dat.einzelnSub);
       const XS = [R + 4, R + 62, R + 128, R + 184, R + 240, R + 312, R + 380, W - R];   // Monat | fällig | Rate | Zins | Tilgung | Sonder | Rest | Stand
       const kopf = () => { kasten(R, y - 9, B, 16, C.flaeche); [["Monat", 0, "l"], ["fällig am", 1, "l"], ["Rate", 2, "r"], ["Zins", 3, "r"], ["Tilgung", 4, "r"], ["Sondertilg.", 5, "r"], ["Rest danach", 6, "r"], ["Stand", 7, "l"]].forEach(([t, n, a]) => schreib(t, a === "r" ? XS[n] : n === 7 ? XS[6] + 8 : XS[n], y, { bold: true, size: 7.8, align: a === "r" ? "r" : undefined })); y += 16; };
       kopf();
@@ -16305,17 +16320,17 @@
         schreib(so > 0 ? kpEur(so).replace(" €", "") + (x.sonderGez > 0 ? " gez." : "") : "–", XS[5], y, { size: 8.2, align: "r", farbe: x.sonderGez > 0 ? C.sonder : C.text });
         schreib(kpEur(x.rest).replace(" €", ""), XS[6], y, { size: 8.2, align: "r", bold: true });
         schreib(stand, XS[6] + 8, y, { size: 7.4, farbe: x.rec ? C.sonder : C.grau, max: XS[7] - XS[6] - 10 });
-        linie(R, y + 6, W - R, y + 6, 0.4);
+        linie(R, y + 6, W - R, y + 6, x.m === 12 ? 0.9 : 0.4, x.m === 12 ? C.hell : C.linie);
         y += 14;
       });
     }
 
     // ---------- Fußzeilen ----------
-    const spalten = bk ? [bk.daten.fuss1, bk.daten.fuss2, bk.daten.fuss3, bk.daten.fuss4].map(t => String(t || "").split(/\n/).map(v => v.trim()).filter(Boolean).slice(0, 3)) : [];
+    const spalten = bk ? [bk.daten.fuss1, bk.daten.fuss2, bk.daten.fuss3, bk.daten.fuss4].map(t => String(t || "").split(/\n/).map(v => v.trim()).filter(v => v && !/^seite\s*\d+\s*(von|\/)\s*\d+$/i.test(v)).slice(0, 3)) : [];
     seiten.forEach((p, n) => {
       pg = p;
       linie(R, H - 66, W - R, H - 66, 0.5, C.hell);
-      schreib("Berechnet von ESTRIQ aus den erfassten Daten (Vertrag, gebuchte Raten, Kontostand). Maßgeblich sind Darlehensvertrag und Kontoauszug der Bank.", R, H - 58, { size: 6.6, farbe: C.grau, max: B - 70 });
+      schreib("Berechnet von ESTRIQ aus den erfassten Daten. Maßgeblich sind Darlehensvertrag und Kontoauszug der Bank.", R, H - 58, { size: 6.6, farbe: C.grau, max: B - 70 });
       schreib("Seite " + (n + 1) + " von " + seiten.length, W - R, H - 58, { size: 6.8, bold: true, align: "r" });
       const sw = B / 4;
       spalten.forEach((zeilen, c) => zeilen.forEach((t, j) => schreib(t, R + c * sw, H - 46 + j * 9, { size: 6.4, farbe: C.grau, max: sw - 8 })));
