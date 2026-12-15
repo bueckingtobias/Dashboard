@@ -9305,9 +9305,42 @@
       <div class="eq-zb" id="zbListe" role="group" aria-label="Offene Einsätze"></div>
       <div class="eq-zeit-fuss"><button type="button" class="add-btn" id="zbAlle"></button></div>
       <div class="eq-live" id="zbLive" role="status"></div>
-      ${ef("Rechnung oder Beleg", "beleg", "", "text", { platzhalter: "z. B. Rechnung 2026-14", hinweis: "Freiwillig. Steht danach an jedem dieser Einsätze." })}
+      <div class="ef-row eq-zb-datei"><span class="ef-l">Rechnung als Datei</span>
+        <label class="eq-btn zweit eq-breit" for="zbDatei" id="zbDateiL">Rechnung hochladen (PDF oder Foto)</label>
+        <input type="file" id="zbDatei" class="eq-dok-input" accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.heic,.webp">
+        <div class="ef-h">Freiwillig. Die Datei steht danach unter Dokumente → Zeiterfassung, ihr Name wird zur Bezeichnung.</div>
+        <div class="eq-zb-ocr" id="zbOcr" role="status" hidden></div></div>
+      ${ef("Rechnung oder Beleg", "beleg", "", "text", { platzhalter: "z. B. Rechnung 2026-14", hinweis: "Freiwillig. Steht danach an jedem dieser Einsätze – beim Hochladen der Dateiname." })}
       ${ef("Bezahlt am", "bezahlt_am", heuteIso(), "date", { pflicht: true })}
       ${efAktionen({ speichern: "Als bezahlt melden" })}`);
+    // v=108: Rechnungsdatei – Name als Beleg, Betrag auf der Rechnung mit der Auswahl vergleichen
+    let zbDatei = null, zbOcrBetrag = null;
+    const zbBeleg = sheet.querySelector('[data-f="beleg"]'), zbOcr = sheet.querySelector("#zbOcr");
+    if (zbBeleg) zbBeleg.addEventListener("input", () => { zbBeleg.dataset.ausDatei = ""; });
+    const zbVergleich = () => {
+      if (!zbOcr || zbOcrBetrag == null) return;
+      const kosten = gewaehlt().reduce((x, e) => x + zeitKosten(e), 0), d = Math.round((zbOcrBetrag - kosten) * 100) / 100;
+      zbOcr.hidden = false;
+      zbOcr.className = "eq-zb-ocr " + (Math.abs(d) < 0.01 ? "gut" : "achtung");
+      zbOcr.textContent = "Auf der Rechnung erkannt: " + eur2(zbOcrBetrag) + " · ausgewählt: " + eur2(kosten) + " – " + (Math.abs(d) < 0.01 ? "✓ passt." : (d > 0 ? "Rechnung " + eur2(d) + " höher" : "Rechnung " + eur2(-d) + " niedriger") + ". Prüf die Auswahl oder den Stundensatz.");
+    };
+    sheet.querySelector("#zbDatei").addEventListener("change", (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      if (f.size > DOK_MAX) { showToast("Die Datei ist größer als 15 MB."); ev.target.value = ""; return; }
+      zbDatei = f; zbOcrBetrag = null;
+      sheet.querySelector("#zbDateiL").textContent = "✓ " + f.name + " · andere wählen";
+      if (zbBeleg && (!zbBeleg.value.trim() || zbBeleg.dataset.ausDatei === "1")) { zbBeleg.value = dokTitelVon(f).slice(0, 120); zbBeleg.dataset.ausDatei = "1"; zbBeleg.dispatchEvent(new Event("change", { bubbles: true })); }
+      { const bd = sheet.closest(".sheet-bd"); if (bd) bd._geaendert = true; }
+      if (zbOcr) { zbOcr.hidden = false; zbOcr.className = "eq-zb-ocr"; zbOcr.textContent = "Rechnung wird gelesen…"; }
+      const lauf = f;
+      belegText(f, () => {}).then(({ text }) => {
+        if (zbDatei !== lauf || !sheet.isConnected) return;
+        const r = belegAuswerten(text, D && D.abo && D.abo.firma);
+        if (r.betrag != null) { zbOcrBetrag = r.betrag; zbVergleich(); }
+        else if (zbOcr) zbOcr.textContent = "Kein Betrag erkannt – vergleich die Summe bitte selbst.";
+      }).catch(() => { if (zbDatei === lauf && zbOcr) zbOcr.textContent = "Die Datei ließ sich nicht lesen. Sie wird trotzdem gespeichert."; });
+    });
     const liste = sheet.querySelector("#zbListe"), alle = sheet.querySelector("#zbAlle");
     const haken = () => [...liste.querySelectorAll("input[type=checkbox]")];
     const gewaehlt = () => { const ids = haken().filter(h => h.checked).map(h => h.value); return k.offen.filter(e => ids.includes(String(e.id))); };
@@ -9316,6 +9349,7 @@
       sheet.querySelector("#zbLive").innerHTML = `<span>Ausgewählt</span><b>${stdText(h)}</b>
         <small>${mehrzahl(g.length, "Einsatz", "Einsätze")}${kosten > 0 ? " · " + eur2(kosten) : ""}</small>`;
       alle.textContent = g.length === k.offen.length ? "Alle abwählen" : "Alle auswählen";
+      if (typeof zbVergleich === "function") zbVergleich();
     };
     const zeichne = () => {
       // älteste zuerst – so stehen sie meist auch auf der Rechnung
@@ -9335,9 +9369,16 @@
       async (w) => {
         const g = gewaehlt();
         if (!g.length) throw meldung("Wähl mindestens einen Einsatz aus.");
+        // Erst die Datei: scheitert sie, bleibt alles wie vorher
+        if (zbDatei) {
+          const std = g.reduce((x, e) => x + zeitStd(e), 0), kosten = g.reduce((x, e) => x + zeitKosten(e), 0);
+          await dokDateiSpeichern(s, zbDatei, { art: "zeiterfassung", titel: dokTitelVon(zbDatei) || ("Rechnung " + k.name).slice(0, 200), datum: w.bezahlt_am || null,
+            jahr: w.bezahlt_am ? Number(String(w.bezahlt_am).slice(0, 4)) : null, betrag: kosten > 0 ? Math.round(kosten * 100) / 100 : null,
+            notiz: (k.name + " · " + mehrzahl(g.length, "Einsatz", "Einsätze") + " · " + stdText(std) + " · bezahlt am " + datumKurz(w.bezahlt_am)).slice(0, 1000) });
+        }
         const { error } = await window.sb.from("zeit_eintraege").update({ bezahlt_am: w.bezahlt_am, beleg: text(w.beleg) }).in("id", g.map(e => e.id));
         if (error) throw error;
-        fertig = stdText(g.reduce((x, e) => x + zeitStd(e), 0)) + " als bezahlt gemeldet. " + k.name + " sieht das jetzt im eigenen Zeitkonto.";
+        fertig = stdText(g.reduce((x, e) => x + zeitStd(e), 0)) + " als bezahlt gemeldet" + (zbDatei ? ", Rechnung unter Dokumente abgelegt" : "") + ". " + k.name + " sieht das jetzt im eigenen Zeitkonto.";
       },
       null, null,
       () => { if (opt.zurueck) opt.zurueck(); showToast(fertig); });
@@ -12704,7 +12745,7 @@
     if (nkPdfLib) return nkPdfLib;
     nkPdfLib = new Promise((res, rej) => {
       const sc = document.createElement("script");
-      sc.src = "./pdf-lib.min.js?v=107";
+      sc.src = "./pdf-lib.min.js?v=108";
       sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error("pdf-lib"));
       sc.onerror = () => { nkPdfLib = null; rej(Object.assign(new Error("pdf-lib"), { eqText: "Das PDF-Werkzeug ließ sich nicht laden. Prüf die Internetverbindung." })); };
       document.head.appendChild(sc);
@@ -13723,7 +13764,7 @@
   // PDFs mit Text liest pdf.js, Fotos und Scans erkennt Tesseract.js (Deutsch). Alles läuft im Gerät, die Datei
   // verlässt es dafür nicht. Erkannt werden Betrag, Datum, Rechnungsnummer und Firma – als Vorschlag, den man
   // übernimmt und vor dem Speichern prüft. Die Bibliotheken liegen unter ./ocr/ und laden erst beim ersten Beleg.
-  const OCR_V = "107";
+  const OCR_V = "108";
   const ocrUrl = (p) => new URL("./ocr/" + p, location.href).href;
   let ocrPdf = null, ocrWorker = null, ocrWorkerLaeuft = null;
   async function ocrPdfLaden() {
